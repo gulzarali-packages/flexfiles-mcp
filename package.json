@@ -1,0 +1,55 @@
+{
+  "name": "@flexfiles/mcp",
+  "version": "0.1.0",
+  "description": "MCP server for FlexFiles: convert, compress, merge, split, OCR and edit PDFs and images from Claude, Cursor, VS Code and other AI apps.",
+  "license": "MIT",
+  "author": "FlexFiles (https://flexfiles.io)",
+  "homepage": "https://flexfiles.io/en/docs/developer-api/mcp",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "pdf",
+    "convert",
+    "compress",
+    "ocr",
+    "flexfiles"
+  ],
+  "type": "module",
+  "bin": {
+    "flexfiles-mcp": "dist/index.js"
+  },
+  "main": "dist/server.js",
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node -e \"require('node:fs').chmodSync('dist/index.js',0o755)\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "update-catalog": "node scripts/update-catalog.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build && npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gulzarali-packages/flexfiles-mcp.git"
+  },
+  "bugs": {
+    "url": "https://flexfiles.io/en/contact"
+  }
+}
