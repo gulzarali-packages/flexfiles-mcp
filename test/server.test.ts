@@ -1,0 +1,250 @@
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { FlexFilesClient } from "../src/api/client.js";
+import { loadCatalog } from "../src/catalog.js";
+import { loadConfig } from "../src/config.js";
+import { createServer } from "../src/server.js";
+import { FakeApi, PDF_BYTES, PNG_BYTES } from "./fakeApi.js";
+
+const FAST = { fastMs: 10, slowMs: 20, fastWindowMs: 100 };
+
+describe("FlexFiles MCP server", () => {
+  const api = new FakeApi();
+  let dir: string;
+  let client: Client;
+
+  beforeAll(async () => {
+    await api.start();
+  });
+
+  afterAll(async () => {
+    await api.stop();
+  });
+
+  async function connect(env: Record<string, string | undefined> = {}): Promise<Client> {
+    const config = loadConfig({ FLEXFILES_API_URL: api.apiUrl, FLEXFILES_API_KEY: api.apiKey, ...env });
+    const apiClient = new FlexFilesClient(config);
+    const server = createServer({ client: apiClient, catalog: await loadCatalog(apiClient), cwd: dir, pollTiming: FAST });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    const mcpClient = new Client({ name: "test", version: "1.0.0" });
+    await mcpClient.connect(clientTransport);
+    return mcpClient;
+  }
+
+  const call = async (name: string, args: Record<string, unknown> = {}) =>
+    (await client.callTool({ name, arguments: args })) as CallToolResult;
+  const text = (result: CallToolResult) => result.content.map((item) => ("text" in item ? item.text : "")).join("\n");
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), "flexfiles-mcp-server-"));
+    await writeFile(path.join(dir, "report.pdf"), PDF_BYTES);
+    await writeFile(path.join(dir, "second.pdf"), PDF_BYTES);
+    await writeFile(path.join(dir, "photo.png"), PNG_BYTES);
+    api.requests.length = 0;
+    api.nextStatuses = ["queued", "completed"];
+    api.nextOutputCount = 1;
+    api.nextError = undefined;
+    api.createStatus = 202;
+    api.toolsAvailable = true;
+    api.resultFileName = "report_compressed.pdf";
+    client = await connect();
+  });
+
+  afterEach(async () => {
+    await client.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("offers five tools with the API's actions and hints", async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual(
+      ["convert_file", "get_account", "get_conversion", "list_conversions", "list_tools"].sort(),
+    );
+    const convert = tools.find((tool) => tool.name === "convert_file")!;
+    expect((convert.inputSchema.properties as Record<string, { enum?: string[] }>).action!.enum).toHaveLength(29);
+    expect(convert.description).toContain("compress-pdf: Make a PDF file smaller.");
+    expect(convert.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, openWorldHint: true });
+    expect(convert.outputSchema).toBeDefined();
+    expect(client.getInstructions()).toContain("FLEXFILES_API_KEY");
+  });
+
+  it("uploads a local file, waits, and saves the result next to it", async () => {
+    const result = await call("convert_file", {
+      action: "compress-pdf",
+      files: ["report.pdf"],
+      options: { compressionPreset: "maximum", compressionLevel: 80 },
+    });
+
+    expect(result.isError).toBeFalsy();
+    const saved = path.join(dir, "report_compressed.pdf");
+    expect(result.structuredContent).toMatchObject({ status: "completed", done: true, savedFiles: [saved] });
+    expect(await readFile(saved)).toEqual(api.resultBytes);
+    expect(result.content).toContainEqual(expect.objectContaining({ type: "resource_link", name: "report_compressed.pdf" }));
+
+    const create = api.requests.find((request) => request.method === "POST")!;
+    expect(create.headers["x-api-key"]).toBe(api.apiKey);
+    expect(create.headers["x-flexfiles-client"]).toMatch(/^mcp-local\/\d+\.\d+\.\d+/);
+    const form = Object.assign({}, ...create.form!);
+    expect(form.action).toEqual({ value: "compress-pdf" });
+    expect(form.compressionPreset).toEqual({ value: "maximum" });
+    expect(form.compressionLevel).toEqual({ value: "80" });
+    expect(form["files[]"]).toMatchObject({ fileName: "report.pdf", size: PDF_BYTES.length });
+  });
+
+  it("names a result after the tool when FlexFiles reuses the input's name", async () => {
+    api.resultFileName = "report.pdf";
+    const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
+    expect(result.structuredContent).toMatchObject({ savedFiles: [path.join(dir, "report - Compress PDF.pdf")] });
+    expect(await readFile(path.join(dir, "report.pdf"))).toEqual(PDF_BYTES);
+  });
+
+  it("asking about a finished conversion again doesn't save a second copy", async () => {
+    const first = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
+    const id = (first.structuredContent as { conversionId: string }).conversionId;
+    const again = await call("get_conversion", { conversion_id: id });
+    expect((again.structuredContent as { savedFiles: string[] }).savedFiles).toEqual(
+      (first.structuredContent as { savedFiles: string[] }).savedFiles,
+    );
+    expect((await readdir(dir)).filter((name) => name.startsWith("report_compressed"))).toHaveLength(1);
+  });
+
+  it("hands back a conversion_id when the job outlasts wait_seconds, then collects it", async () => {
+    api.nextStatuses = ["queued", "processing", "processing", "completed"];
+    const started = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], wait_seconds: 0 });
+    expect(started.structuredContent).toMatchObject({ done: false, status: "queued" });
+    expect(text(started)).toContain("get_conversion");
+
+    const id = (started.structuredContent as { conversionId: string }).conversionId;
+    const finished = await call("get_conversion", { conversion_id: id, wait_seconds: 5 });
+    expect(finished.structuredContent).toMatchObject({ status: "completed", savedFiles: [path.join(dir, "report_compressed.pdf")] });
+  });
+
+  it("saves several outputs as one ZIP", async () => {
+    api.nextOutputCount = 3;
+    const result = await call("convert_file", { action: "pdf-to-jpg", files: ["report.pdf"], save_to: "out" });
+    expect(result.structuredContent).toMatchObject({ outputCount: 3, savedFiles: [path.join(dir, "out", "FlexFiles_compress.zip")] });
+  });
+
+  it("returns links only when download is false", async () => {
+    const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], download: false });
+    expect((result.structuredContent as { savedFiles?: string[] }).savedFiles).toBeUndefined();
+    expect(text(result)).toContain(`${api.url}/download/`);
+    expect(await readdir(dir)).not.toContain("report_compressed.pdf");
+  });
+
+  it("reports a failed conversion with FlexFiles' reason", async () => {
+    api.nextStatuses = ["failed"];
+    api.nextError = "The PDF is password-protected.";
+    const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
+    expect(result.structuredContent).toMatchObject({ status: "failed", error: "The PDF is password-protected." });
+    expect(text(result)).toContain("password-protected");
+  });
+
+  it("checks settings and files before uploading anything", async () => {
+    const cases: [Record<string, unknown>, RegExp][] = [
+      [{ action: "split-pdf", files: ["report.pdf"] }, /split-pdf needs: splitPages/],
+      [{ action: "compress-pdf", files: ["report.pdf"], options: { quality: 3 } }, /has no setting "quality"/],
+      [{ action: "compress-pdf", files: ["report.pdf"], options: { compressionPreset: "ultra" } }, /one of minimal, balanced, maximum/],
+      [{ action: "split-pdf", files: ["report.pdf"], options: { splitPages: "two" } }, /whole number/],
+      [{ action: "compress-pdf", files: ["photo.png"] }, /is image, but this tool reads PDF files/],
+      [{ action: "merge-pdf", files: ["report.pdf"] }, /2 to 3 file/],
+      [{ action: "compress-pdf", files: ["report.pdf"], background_image: "photo.png" }, /doesn't take a background image/],
+    ];
+    for (const [args, message] of cases) {
+      const result = await call("convert_file", args);
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+      expect(text(result)).toMatch(message);
+    }
+    expect(api.requests.filter((request) => request.method === "POST")).toHaveLength(0);
+  });
+
+  it("sends JSON settings and the background image the way the API expects", async () => {
+    await call("convert_file", {
+      action: "add-link-to-pdf",
+      files: ["report.pdf"],
+      options: { autoLink: false, manualLinks: [{ text: "contact us", url: "https://example.com" }] },
+    });
+    await call("convert_file", { action: "remove-background", files: ["photo.png"], background_image: "photo.png" });
+    const [links, background] = api.requests.filter((request) => request.method === "POST").map((request) => Object.assign({}, ...request.form!));
+    expect(links.autoLink).toEqual({ value: "false" });
+    expect(links.manualLinks).toEqual({ value: '[{"text":"contact us","url":"https://example.com"}]' });
+    expect(background.backgroundType).toEqual({ value: "image" });
+    expect(background.backgroundImage).toMatchObject({ fileName: "photo.png" });
+  });
+
+  it("passes https links to the API instead of uploading", async () => {
+    await call("convert_file", { action: "compress-pdf", files: ["https://example.com/big.pdf"], download: false });
+    const form = Object.assign({}, ...api.requests.find((request) => request.method === "POST")!.form!);
+    expect(form["fileUrls[]"]).toEqual({ value: "https://example.com/big.pdf" });
+    expect(form["files[]"]).toBeUndefined();
+  });
+
+  it("passes API rejections through word for word", async () => {
+    api.createStatus = 422;
+    api.createMessage = "search-and-replace: pageRange is required when pageOption is range.";
+    const result = await call("convert_file", {
+      action: "search-and-replace",
+      files: ["report.pdf"],
+      options: { searchText: "a", replaceText: "b", pageOption: "range" },
+    });
+    expect(result.isError).toBe(true);
+    expect(text(result)).toBe("search-and-replace: pageRange is required when pageOption is range.");
+  });
+
+  it("explains a missing or rejected key", async () => {
+    const noKey = await connect({ FLEXFILES_API_KEY: "" });
+    const result = (await noKey.callTool({ name: "get_account", arguments: {} })) as CallToolResult;
+    expect(result.isError).toBe(true);
+    expect(text(result)).toContain("FLEXFILES_API_KEY");
+    await noKey.close();
+
+    const wrongKey = await connect({ FLEXFILES_API_KEY: "ff_wrong" });
+    const rejected = (await wrongKey.callTool({ name: "get_account", arguments: {} })) as CallToolResult;
+    expect(text(rejected)).toMatch(/Invalid or revoked API key\. Check FLEXFILES_API_KEY/);
+    await wrongKey.close();
+  });
+
+  it("shows the account, past conversions and tool details", async () => {
+    expect(text(await call("get_account"))).toContain("Connected as dev@example.com · plan Pro");
+    await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
+    expect(text(await call("list_conversions", { limit: 5 }))).toMatch(/conv\d+ · compress-pdf · completed/);
+    expect(api.requests.some((request) => request.path === "/api/v1/conversions?limit=5")).toBe(true);
+    const details = await call("list_tools", { action: "search-and-replace" });
+    expect(text(details)).toContain("searchText (string, required)");
+    expect(details.structuredContent).toMatchObject({ source: "api" });
+  });
+
+  it("falls back to the bundled tool list when the API has no /tools", async () => {
+    api.toolsAvailable = false;
+    const offline = await connect();
+    const result = (await offline.callTool({ name: "list_tools", arguments: {} })) as CallToolResult;
+    expect(result.structuredContent).toMatchObject({ source: "bundled" });
+    expect((result.structuredContent as { tools: unknown[] }).tools).toHaveLength(29);
+    await offline.close();
+  });
+
+  it("reports progress to apps that ask for it", async () => {
+    api.nextStatuses = ["queued", "processing", "completed"];
+    const updates: number[] = [];
+    await client.callTool({ name: "convert_file", arguments: { action: "compress-pdf", files: ["report.pdf"] } }, undefined, {
+      onprogress: (progress) => updates.push(progress.progress),
+    });
+    expect(updates.length).toBeGreaterThan(0);
+  });
+});
+
+describe("loadConfig", () => {
+  it("refuses to send the key over plain http to a remote host", () => {
+    expect(() => loadConfig({ FLEXFILES_API_URL: "http://api.example.com/api/v1" })).toThrow(/https/);
+    expect(loadConfig({ FLEXFILES_API_URL: "http://localhost:3001/api/v1/" }).apiUrl).toBe("http://localhost:3001/api/v1");
+    expect(loadConfig({}).apiUrl).toBe("https://api.flexfiles.io/api/v1");
+  });
+});
