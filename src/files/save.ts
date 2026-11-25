@@ -12,7 +12,9 @@ const MAX_NAME_LENGTH = 200;
 
 /** A file name safe to create in any folder: no path parts or control characters. */
 export function safeFileName(name: string | undefined, fallback: string): string {
-  const base = path.basename(String(name ?? "").replace(/\\/g, "/"));
+  // Split on both separators by hand: path.basename on Windows would read
+  // "Report: Q3.pdf" as drive "Report:" and drop the first word.
+  const base = String(name ?? "").split(/[\\/]/).pop() ?? "";
   // eslint-disable-next-line no-control-regex
   const cleaned = base.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, "_").replace(/^\.+/, "").trim();
   if (!cleaned) return fallback;

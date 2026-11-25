@@ -126,6 +126,8 @@ describe("saving results", () => {
   it("cleans file names", () => {
     expect(safeFileName("../../etc/passwd", "x")).toBe("passwd");
     expect(safeFileName("a:b*c?.pdf", "x")).toBe("a_b_c_.pdf");
+    expect(safeFileName("Report: Q3.pdf", "x")).toBe("Report_ Q3.pdf");
+    expect(safeFileName("C:\\Users\\me\\out.pdf", "x")).toBe("out.pdf");
     expect(safeFileName("...", "fallback.pdf")).toBe("fallback.pdf");
     expect(safeFileName(undefined, "fallback.pdf")).toBe("fallback.pdf");
     expect(safeFileName(`${"n".repeat(300)}.pdf`, "x")).toHaveLength(200);
