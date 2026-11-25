@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -44,7 +44,9 @@ describe("FlexFiles MCP server", () => {
   const text = (result: CallToolResult) => result.content.map((item) => ("text" in item ? item.text : "")).join("\n");
 
   beforeEach(async () => {
-    dir = await mkdtemp(path.join(tmpdir(), "flexfiles-mcp-server-"));
+    // Resolved, as the server reports it: macOS's /var is a link to
+    // /private/var, and Windows' temp path may be an 8.3 short name.
+    dir = await realpath(await mkdtemp(path.join(tmpdir(), "flexfiles-mcp-server-")));
     await writeFile(path.join(dir, "report.pdf"), PDF_BYTES);
     await writeFile(path.join(dir, "second.pdf"), PDF_BYTES);
     await writeFile(path.join(dir, "photo.png"), PNG_BYTES);
