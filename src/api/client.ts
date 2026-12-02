@@ -1,6 +1,19 @@
 import { VERSION, type ServerConfig } from "../config.js";
 import { sleep, withTimeout } from "../util.js";
-import type { Account, ApiEnvelope, Conversion, ConversionResult, ToolInfo } from "./types.js";
+import type {
+  Account,
+  ApiEnvelope,
+  Contact,
+  Conversion,
+  ConversionResult,
+  DocumentRequest,
+  DocumentRequestDetail,
+  Folder,
+  Paged,
+  ReminderResult,
+  RequestTemplate,
+  ToolInfo,
+} from "./types.js";
 
 export const ACCOUNT_KEYS_URL = "https://flexfiles.io/en/account#api-keys";
 export const PRICING_URL = "https://flexfiles.io/en/pricing?utm_source=mcp&utm_medium=mcp-local";
@@ -11,6 +24,15 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const UPLOAD_TIMEOUT_MS = 60 * 60_000;
 // A 429 asking to wait longer than this is reported instead of slept on.
 const MAX_RETRY_AFTER_SECONDS = 30;
+
+// What each API key scope is called in FlexFiles (Account > API Keys > Edit access).
+export const SCOPE_LABELS: Record<string, string> = {
+  convert: "Conversions",
+  "requests:read": "View document requests",
+  "requests:write": "Send and manage document requests",
+  "contacts:read": "View contacts",
+  "contacts:write": "Add contacts",
+};
 
 export class FlexFilesApiError extends Error {
   constructor(
@@ -28,6 +50,8 @@ type FetchLike = typeof fetch;
 
 interface RequestOptions {
   body?: FormData;
+  /** Sent as a JSON body. */
+  json?: unknown;
   auth?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -39,6 +63,35 @@ export interface ListConversionsParams {
   action?: string;
   limit?: number;
   source?: string;
+}
+
+export interface ListDocumentRequestsParams {
+  status?: string;
+  q?: string;
+  contactId?: string;
+  folderId?: string;
+  limit?: number;
+  page?: number;
+}
+
+export interface CreateDocumentRequestBody {
+  folderId: string;
+  templateId?: string;
+  title?: string;
+  message?: string;
+  items?: { type: "file"; label: string; required: boolean }[];
+  recipients: ({ contactId: string } | { name?: string; email: string; saveAsContact?: boolean })[];
+  dueAt?: string;
+  send: boolean;
+  source: "mcp";
+}
+
+function queryString(params: object): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  return query.size ? `?${query}` : "";
 }
 
 function retryAfterSeconds(header: string | null): number | undefined {
@@ -84,21 +137,52 @@ export class FlexFilesClient {
   }
 
   listConversions(params: ListConversionsParams, signal?: AbortSignal): Promise<Conversion[]> {
-    const query = new URLSearchParams();
-    for (const [key, value] of Object.entries(params)) {
-      if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
-    }
-    const suffix = query.size ? `?${query}` : "";
-    return this.request<Conversion[]>("GET", `/conversions${suffix}`, { signal });
+    return this.request<Conversion[]>("GET", `/conversions${queryString(params)}`, { signal });
+  }
+
+  listDocumentRequests(params: ListDocumentRequestsParams, signal?: AbortSignal): Promise<Paged<DocumentRequest>> {
+    return this.request<Paged<DocumentRequest>>("GET", `/document-requests${queryString(params)}`, { signal });
+  }
+
+  getDocumentRequest(requestId: string, signal?: AbortSignal): Promise<DocumentRequestDetail> {
+    return this.request<DocumentRequestDetail>("GET", `/document-requests/${encodeURIComponent(requestId)}`, { signal });
+  }
+
+  createDocumentRequest(body: CreateDocumentRequestBody, signal?: AbortSignal): Promise<DocumentRequestDetail> {
+    return this.request<DocumentRequestDetail>("POST", "/document-requests", { json: body, signal });
+  }
+
+  remindDocumentRequest(requestId: string, recipientId: string | undefined, signal?: AbortSignal): Promise<ReminderResult> {
+    return this.request<ReminderResult>("POST", `/document-requests/${encodeURIComponent(requestId)}/remind`, {
+      json: recipientId ? { recipientId } : {},
+      signal,
+    });
+  }
+
+  listRequestTemplates(signal?: AbortSignal): Promise<Paged<RequestTemplate>> {
+    return this.request<Paged<RequestTemplate>>("GET", "/document-request-templates", { signal });
+  }
+
+  listFolders(q: string | undefined, signal?: AbortSignal): Promise<Paged<Folder>> {
+    return this.request<Paged<Folder>>("GET", `/folders${queryString({ q })}`, { signal });
+  }
+
+  findContacts(q: string, limit: number, signal?: AbortSignal): Promise<Paged<Contact>> {
+    return this.request<Paged<Contact>>("GET", `/contacts${queryString({ q, limit })}`, { signal });
   }
 
   private async request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-    const { body, auth = true, signal, timeoutMs = DEFAULT_TIMEOUT_MS, retryOn429 = true } = options;
+    const { json, auth = true, signal, timeoutMs = DEFAULT_TIMEOUT_MS, retryOn429 = true } = options;
     const headers: Record<string, string> = {
       Accept: "application/json",
       "User-Agent": `flexfiles-mcp/${VERSION}`,
       "X-FlexFiles-Client": this.config.clientTag,
     };
+    let body: FormData | string | undefined = options.body;
+    if (json !== undefined) {
+      body = JSON.stringify(json);
+      headers["Content-Type"] = "application/json";
+    }
     if (auth) {
       if (!this.config.apiKey) {
         throw new FlexFilesApiError(
@@ -149,6 +233,14 @@ export class FlexFilesClient {
     if (status === 401) {
       return new FlexFilesApiError(
         `${apiMessage || "The API key was not accepted."} Check FLEXFILES_API_KEY; keys are managed at ${ACCOUNT_KEYS_URL}.`,
+        status,
+      );
+    }
+    const scope = status === 403 ? /does not have the '([^']+)' scope/.exec(apiMessage)?.[1] : undefined;
+    if (scope) {
+      const label = SCOPE_LABELS[scope] ?? scope;
+      return new FlexFilesApiError(
+        `This API key doesn't have "${label}" access. Turn it on with Edit access next to the key at ${ACCOUNT_KEYS_URL}.`,
         status,
       );
     }

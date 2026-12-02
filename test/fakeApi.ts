@@ -9,7 +9,35 @@ export interface RecordedRequest {
   path: string;
   headers: IncomingMessage["headers"];
   form?: Record<string, { value: string } | { fileName: string; size: number; bytes: Buffer }>[];
+  json?: Record<string, unknown>;
 }
+
+const SAMPLE_DETAIL = {
+  request: {
+    id: "r1",
+    title: "Year-end 2026",
+    status: "sent",
+    dueAt: "2027-01-31T17:00:00Z",
+    items: [
+      { id: "item_bank", type: "file", label: "Bank statements", required: true },
+      { id: "item_payroll", type: "file", label: "Payroll summary", required: true },
+      { id: "item_id", type: "file", label: "Photo ID", required: true },
+    ],
+    counts: { recipients: 2, completedRecipients: 1 },
+  },
+  recipients: [
+    { id: "p1", name: "Sam Lee", email: "sam@example.com", status: "in_progress", progress: { required: 3, satisfied: 1 } },
+    { id: "p2", name: "Ana Ruiz", email: "ana@example.com", status: "completed", progress: { required: 3, satisfied: 3 } },
+  ],
+  matrix: {
+    p1: {
+      item_bank: { status: "accepted" },
+      item_payroll: { status: "missing", isOverdue: true },
+      item_id: { status: "submitted" },
+    },
+    p2: { item_bank: { status: "accepted" }, item_payroll: { status: "waived" }, item_id: { status: "accepted" } },
+  },
+};
 
 interface FakeConversion {
   id: string;
@@ -34,6 +62,21 @@ export class FakeApi {
   createMessage?: string;
   resultBytes = Buffer.from("%PDF-1.7\nconverted\n");
   resultFileName = "report_compressed.pdf";
+  // Document requests: a 403 "does not have the '<scope>' scope" when set.
+  missingScope?: string;
+  folders = [
+    { id: "64b000000000000000000001", name: "Clients", path: "Clients" },
+    { id: "64b000000000000000000002", name: "Acme", path: "Clients / Acme" },
+    { id: "64b000000000000000000003", name: "Acme", path: "Archive / Acme" },
+  ];
+  templates = [
+    { id: "t1", name: "Year-end accounts", items: [{ id: "a", type: "file", label: "Bank statements" }] },
+    { id: "t2", name: "Year-end payroll", items: [] },
+  ];
+  contacts = [
+    { id: "c1", displayName: "Sam Lee", email: "sam@example.com", organizationName: "Lee Bakery", reference: "CL-1" },
+  ];
+  remindAnswer: unknown = { reminded: 1, results: [{ recipientId: "p1", reminded: true }] };
   private server?: Server;
   private counter = 0;
 
@@ -73,6 +116,37 @@ export class FakeApi {
     this.send(res, status, { status: false, statusCode: status, message, data: null, errors: null }, headers);
   }
 
+  private async handleRequests(req: IncomingMessage, res: ServerResponse, url: URL, record: RecordedRequest): Promise<void> {
+    if (this.missingScope) return this.fail(res, 403, `This API key does not have the '${this.missingScope}' scope.`);
+    if (req.method === "POST") {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      record.json = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+    }
+    const q = (url.searchParams.get("q") ?? "").toLowerCase();
+    if (url.pathname === "/api/v1/folders") {
+      return this.ok(res, { items: this.folders.filter((f) => !q || f.path.toLowerCase().includes(q)) });
+    }
+    if (url.pathname === "/api/v1/document-request-templates") return this.ok(res, { items: this.templates });
+    if (url.pathname === "/api/v1/contacts") {
+      return this.ok(res, { items: this.contacts.filter((c) => !q || `${c.displayName} ${c.email}`.toLowerCase().includes(q)) });
+    }
+    if (url.pathname === "/api/v1/document-requests" && req.method === "GET") {
+      return this.ok(res, { items: [SAMPLE_DETAIL.request], total: 1, page: 1, limit: 25 });
+    }
+    if (url.pathname === "/api/v1/document-requests" && req.method === "POST") {
+      const body = record.json as { title?: string; send?: boolean; recipients?: { name?: string; email?: string }[] };
+      const recipients = body.send ? (body.recipients ?? []).map((r, i) => ({ id: `n${i}`, name: r.name ?? r.email, email: r.email, status: "pending", progress: { required: 1, satisfied: 0 } })) : [];
+      const request = { ...SAMPLE_DETAIL.request, id: "r9", title: body.title ?? "Year-end accounts", status: body.send ? "sent" : "draft" };
+      return this.ok(res, { request, recipients, matrix: {} }, 201);
+    }
+    const remind = url.pathname.match(/^\/api\/v1\/document-requests\/([^/]+)\/remind$/);
+    if (remind && req.method === "POST") return this.ok(res, this.remindAnswer);
+    const one = url.pathname.match(/^\/api\/v1\/document-requests\/([^/]+)$/);
+    if (one) return one[1] === "r1" ? this.ok(res, SAMPLE_DETAIL) : this.fail(res, 404, "Request not found");
+    return this.fail(res, 404, "Not found");
+  }
+
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", this.url);
     const record: RecordedRequest = { method: req.method ?? "GET", path: url.pathname + url.search, headers: req.headers };
@@ -92,6 +166,9 @@ export class FakeApi {
     }
     if (url.pathname === "/api/v1/auth-check") {
       return this.ok(res, { userId: "u1", email: "dev@example.com", name: "Dev", plan: "Pro", workspace: "personal", apiKeyName: "MCP", scopes: ["convert"] });
+    }
+    if (/^\/api\/v1\/(document-request|folders|contacts)/.test(url.pathname)) {
+      return this.handleRequests(req, res, url, record);
     }
     if (url.pathname === "/api/v1/conversions" && req.method === "POST") {
       const request = new Request(url, {

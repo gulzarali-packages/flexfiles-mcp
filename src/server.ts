@@ -17,6 +17,7 @@ import {
   type RunOptions,
 } from "./conversion.js";
 import { InputFileError } from "./files/local.js";
+import { RequestInputError, describeRequestDetail, requestLine, resolveFolder, resolveTemplate } from "./requests.js";
 
 export const SERVER_NAME = "flexfiles";
 
@@ -24,6 +25,7 @@ const INSTRUCTIONS = `FlexFiles converts, compresses, merges, splits, OCRs and e
 Use convert_file with the files' local paths (or https links). Results are saved next to the first input file unless save_to names a folder, and the saved paths are returned.
 Each tool's settings (passwords, page ranges, formats) go in options; call list_tools with an action to see them.
 Long jobs return a conversion_id: call get_conversion later to collect the result.
+Document requests ask people (clients, candidates) for files through a private upload link: list_document_requests and get_document_request show who has sent what; create_document_request and send_document_request_reminder email those people, so confirm the recipients and wording with the user first. They need a key with document request access.
 Needs a FlexFiles API key (Pro or Business plan) in FLEXFILES_API_KEY.`;
 
 const conversionOutputShape = {
@@ -48,7 +50,7 @@ const conversionOutputShape = {
 
 function errorResult(error: unknown): CallToolResult {
   const message =
-    error instanceof InputFileError || error instanceof FlexFilesApiError
+    error instanceof InputFileError || error instanceof FlexFilesApiError || error instanceof RequestInputError
       ? error.message
       : `Unexpected error: ${error instanceof Error ? error.message : String(error)}`;
   return { isError: true, content: [{ type: "text", text: message }] };
@@ -288,5 +290,218 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
       }),
   );
 
+  registerDocumentRequestTools(server, client);
+
   return server;
+}
+
+const REQUEST_STATUSES = ["any", "open", "draft", "completed", "cancelled", "expired"] as const;
+
+function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient): void {
+  server.registerTool(
+    "list_document_requests",
+    {
+      title: "List document requests",
+      description: "List document requests (files asked of clients or others), most recently active first, with how many people are done.",
+      inputSchema: {
+        status: z.enum(REQUEST_STATUSES).optional().describe("open = sent and still collecting (default any)"),
+        query: z.string().optional().describe("Part of the request title"),
+        contact_id: z.string().optional().describe("Only requests sent to this contact (see find_contact)"),
+        limit: z.number().int().min(1).max(100).optional().describe("Default 25"),
+        page: z.number().int().min(1).optional(),
+      },
+      outputSchema: { requests: z.array(z.record(z.string(), z.unknown())), total: z.number().int().optional() },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args, extra) =>
+      guarded(async () => {
+        const page = await client.listDocumentRequests(
+          {
+            status: args.status === "any" ? undefined : args.status,
+            q: args.query,
+            contactId: args.contact_id,
+            limit: args.limit,
+            page: args.page,
+          },
+          extra.signal,
+        );
+        const lines = page.items.map(requestLine);
+        return {
+          content: [{ type: "text", text: lines.length ? lines.join("\n") : "No document requests match." }],
+          structuredContent: { requests: page.items as unknown as Record<string, unknown>[], total: page.total },
+        };
+      }),
+  );
+
+  server.registerTool(
+    "get_document_request",
+    {
+      title: "Get document request",
+      description: "Show one document request: each person, their status, and which items are still missing, waiting for review or overdue.",
+      inputSchema: { request_id: z.string().min(1) },
+      outputSchema: {
+        request: z.record(z.string(), z.unknown()),
+        recipients: z.array(z.record(z.string(), z.unknown())),
+        matrix: z.record(z.string(), z.unknown()),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args, extra) =>
+      guarded(async () => {
+        const detail = await client.getDocumentRequest(args.request_id, extra.signal);
+        return { content: [{ type: "text", text: describeRequestDetail(detail) }], structuredContent: { ...detail } as unknown as Record<string, unknown> };
+      }),
+  );
+
+  server.registerTool(
+    "create_document_request",
+    {
+      title: "Create document request",
+      description:
+        "Ask people for documents: each recipient gets an email with a private upload link (unless send is false, which saves a draft). " +
+        "Use a template, or list the documents to ask for. Confirm recipients and wording with the user before sending.",
+      inputSchema: {
+        folder: z.string().min(1).describe('Where their files are saved: a folder id, path ("Clients / Acme") or name'),
+        template: z.string().optional().describe("A template id or name (see list_request_templates)"),
+        items: z.array(z.string().min(1)).max(50).optional().describe('Documents to ask for when there is no template, e.g. ["Bank statements", "ID"]'),
+        recipients: z
+          .array(
+            z.object({
+              name: z.string().optional(),
+              email: z.string().optional(),
+              contact_id: z.string().optional().describe("A contact from find_contact, instead of name and email"),
+            }),
+          )
+          .min(1)
+          .max(50),
+        title: z.string().optional().describe("Shown to recipients; required without a template, else defaults to the template's"),
+        message: z.string().optional(),
+        due_at: z.string().optional().describe("ISO date or date-time"),
+        send: z.boolean().optional().describe("Email the recipients now (default true); false saves a draft"),
+        save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
+      },
+      outputSchema: {
+        request: z.record(z.string(), z.unknown()),
+        recipients: z.array(z.record(z.string(), z.unknown())),
+        matrix: z.record(z.string(), z.unknown()),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (args, extra) =>
+      guarded(async () => {
+        const items = (args.items ?? []).map((label) => label.trim()).filter(Boolean);
+        if (!args.template && !items.length) {
+          throw new RequestInputError("Give a template, or the items (documents) to ask for.");
+        }
+        const recipients = args.recipients.map((r, index) => {
+          if (r.contact_id) return { contactId: r.contact_id };
+          if (!r.email?.trim()) throw new RequestInputError(`Recipient ${index + 1} needs an email or a contact_id.`);
+          return { name: r.name?.trim() || undefined, email: r.email.trim(), saveAsContact: Boolean(args.save_as_contacts) };
+        });
+        const folder = await resolveFolder(client, args.folder, extra.signal);
+        const template = args.template ? await resolveTemplate(client, args.template, extra.signal) : undefined;
+        const detail = await client.createDocumentRequest(
+          {
+            folderId: folder.id,
+            templateId: template?.id,
+            title: args.title?.trim() || undefined,
+            message: args.message?.trim() || undefined,
+            items: items.length ? items.map((label) => ({ type: "file" as const, label, required: true })) : undefined,
+            recipients,
+            dueAt: args.due_at?.trim() || undefined,
+            send: args.send ?? true,
+            source: "mcp",
+          },
+          extra.signal,
+        );
+        const sent = detail.request.status === "sent";
+        const head = sent
+          ? `Sent "${detail.request.title}" to ${detail.recipients.length} ${detail.recipients.length === 1 ? "person" : "people"}; files go to ${folder.path}.`
+          : `Saved "${detail.request.title}" as a draft (not sent).`;
+        return {
+          content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
+          structuredContent: { ...detail } as unknown as Record<string, unknown>,
+        };
+      }),
+  );
+
+  server.registerTool(
+    "send_document_request_reminder",
+    {
+      title: "Send document request reminder",
+      description:
+        "Email a reminder to one person on a document request (by email) or to everyone who still owes something. " +
+        "Each person gets at most one manual reminder a day.",
+      inputSchema: {
+        request_id: z.string().min(1),
+        recipient_email: z.string().optional().describe("Remind only this person; omit to remind everyone still open"),
+      },
+      outputSchema: { reminded: z.number().int(), notReminded: z.array(z.string()) },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    async (args, extra) =>
+      guarded(async () => {
+        let recipientId: string | undefined;
+        const email = args.recipient_email?.trim().toLowerCase();
+        if (email) {
+          const detail = await client.getDocumentRequest(args.request_id, extra.signal);
+          const recipient = detail.recipients.find((r) => (r.email ?? "").toLowerCase() === email);
+          if (!recipient) {
+            const who = detail.recipients.map((r) => r.email).filter(Boolean).join(", ");
+            throw new RequestInputError(`No one with the email ${email} is on this request.${who ? ` Recipients: ${who}.` : ""}`);
+          }
+          recipientId = recipient.id;
+        }
+        const result = await client.remindDocumentRequest(args.request_id, recipientId, extra.signal);
+        const reminded = result.recipient ? 1 : result.reminded ?? 0;
+        const notReminded = (result.results ?? []).filter((r) => !r.reminded).map((r) => r.message ?? "not reminded");
+        const text = `Reminded ${reminded} ${reminded === 1 ? "person" : "people"}.${notReminded.length ? ` Not reminded: ${notReminded.join(" ")}` : ""}`;
+        return { content: [{ type: "text", text }], structuredContent: { reminded, notReminded } };
+      }),
+  );
+
+  server.registerTool(
+    "list_request_templates",
+    {
+      title: "List request templates",
+      description: "List saved document request templates: what each asks for, its default message and due date.",
+      inputSchema: {},
+      outputSchema: { templates: z.array(z.record(z.string(), z.unknown())) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (_args, extra) =>
+      guarded(async () => {
+        const { items } = await client.listRequestTemplates(extra.signal);
+        const lines = items.map((t) => `${t.id} · ${t.name}: ${(t.items ?? []).map((item) => item.label).join(", ") || "no items"}`);
+        return {
+          content: [{ type: "text", text: lines.length ? lines.join("\n") : "No templates yet." }],
+          structuredContent: { templates: items as unknown as Record<string, unknown>[] },
+        };
+      }),
+  );
+
+  server.registerTool(
+    "find_contact",
+    {
+      title: "Find contact",
+      description: "Find saved contacts by name, email, organization, reference or tag.",
+      inputSchema: {
+        query: z.string().min(1),
+        limit: z.number().int().min(1).max(50).optional().describe("Default 10"),
+      },
+      outputSchema: { contacts: z.array(z.record(z.string(), z.unknown())) },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async (args, extra) =>
+      guarded(async () => {
+        const { items } = await client.findContacts(args.query.trim(), args.limit ?? 10, extra.signal);
+        const lines = items.map((c) =>
+          [c.id, c.displayName, c.email, c.organizationName, c.reference].filter(Boolean).join(" · "),
+        );
+        return {
+          content: [{ type: "text", text: lines.length ? lines.join("\n") : `No contacts match "${args.query.trim()}".` }],
+          structuredContent: { contacts: items as unknown as Record<string, unknown>[] },
+        };
+      }),
+  );
 }

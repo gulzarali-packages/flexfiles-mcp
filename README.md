@@ -72,6 +72,16 @@ environment variable.
 | `list_conversions` | Lists recent conversions, newest first. |
 | `list_tools` | Shows each tool's accepted files and settings (passwords, page ranges, formats). |
 | `get_account` | Shows which FlexFiles account and plan the key uses. |
+| `list_document_requests` | Lists document requests (files asked of clients and others) and how many people are done. |
+| `get_document_request` | Shows who has sent what on one request: missing, waiting for review or overdue items. |
+| `create_document_request` | Emails people a private upload link asking for documents, from a template or a list; or saves a draft. |
+| `send_document_request_reminder` | Reminds one person, or everyone who still owes something (once a day per person). |
+| `list_request_templates` | Lists saved request templates and what each asks for. |
+| `find_contact` | Finds saved contacts by name, email, organization or reference. |
+
+The document request tools need a key with document request access (Account > API Keys > Edit
+access) on a plan with document requests. The two that email people are marked as reaching
+outside the app, so your AI app asks before using them.
 
 Example requests:
 
@@ -80,6 +90,8 @@ Example requests:
 - "Convert contract.pdf to Word, pages 1 to 3 only."
 - "Protect payslip.pdf with the password I give you."
 - "Make scan.pdf searchable; it's in French."
+- "What's still missing for Sam Lee on the year-end request?"
+- "Send the Year-end accounts request to ana@example.com, files into Clients / Ruiz, due 31 January."
 
 ## Files and safety
 

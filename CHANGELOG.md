@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+- Document request tools: `list_document_requests`, `get_document_request` (read-only),
+  `create_document_request` and `send_document_request_reminder` (they email people, so they're
+  marked `openWorldHint`), `list_request_templates` and `find_contact`.
+- Folders and templates can be named ("Clients / Acme", "Year-end accounts"); a name that matches
+  more than one returns the choices instead of guessing.
+- A key without the access a tool needs gets a message naming the box to tick under Edit access.
+
 ## 0.1.0 (unreleased)
 
 First release.

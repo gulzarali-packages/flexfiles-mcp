@@ -65,10 +65,22 @@ describe("FlexFiles MCP server", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("offers five tools with the API's actions and hints", async () => {
+  it("offers the file tools and the document request tools, with the API's actions and hints", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
-      ["convert_file", "get_account", "get_conversion", "list_conversions", "list_tools"].sort(),
+      [
+        "convert_file",
+        "get_account",
+        "get_conversion",
+        "list_conversions",
+        "list_tools",
+        "list_document_requests",
+        "get_document_request",
+        "create_document_request",
+        "send_document_request_reminder",
+        "list_request_templates",
+        "find_contact",
+      ].sort(),
     );
     const convert = tools.find((tool) => tool.name === "convert_file")!;
     expect((convert.inputSchema.properties as Record<string, { enum?: string[] }>).action!.enum).toHaveLength(29);
