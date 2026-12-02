@@ -1,0 +1,94 @@
+import type { FlexFilesClient } from "./api/client.js";
+import type { DocumentRequest, DocumentRequestDetail, Folder, RequestTemplate } from "./api/types.js";
+
+// Words for document request data, and finding a folder or template from
+// what a person would say ("the Clients folder", "Year-end template").
+
+const OBJECT_ID = /^[0-9a-f]{24}$/i;
+
+export class RequestInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RequestInputError";
+  }
+}
+
+const DONE_ITEM_STATUSES = new Set(["accepted", "waived"]);
+const ITEM_STATUS_WORDS: Record<string, string> = {
+  missing: "missing",
+  submitted: "sent, waiting for your review",
+  accepted: "accepted",
+  rejected: "rejected, needs a new copy",
+  declined: "declined",
+  waived: "waived",
+};
+
+const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : null);
+
+export function requestLine(request: DocumentRequest): string {
+  const counts = request.counts ?? {};
+  const people = counts.recipients ? ` · ${counts.completedRecipients ?? 0} of ${counts.recipients} done` : "";
+  const due = request.dueAt ? ` · due ${day(request.dueAt)}` : "";
+  return `${request.id} · ${request.title} · ${request.status}${people}${due}`;
+}
+
+/** Who has sent what: one line per person with what is still missing. */
+export function describeRequestDetail(detail: DocumentRequestDetail): string {
+  const { request, recipients, matrix } = detail;
+  const lines = [`${request.title} (${request.id}) · ${request.status}${request.dueAt ? ` · due ${day(request.dueAt)}` : ""}`];
+  if (!recipients.length) {
+    lines.push(request.status === "draft" ? "Draft: not sent to anyone yet." : "No recipients.");
+  }
+  for (const recipient of recipients) {
+    const states = matrix[recipient.id] ?? {};
+    const who = recipient.email ? `${recipient.name || recipient.email} <${recipient.email}>` : recipient.name;
+    const required = recipient.progress?.required;
+    const satisfied = recipient.progress?.satisfied;
+    const progress = required ? ` · ${satisfied ?? 0} of ${required} required items in` : "";
+    lines.push(`- ${who} · ${recipient.status}${progress}`);
+    const open = (request.items ?? [])
+      .map((item) => ({ item, state: states[item.id] }))
+      .filter(({ state }) => state && !DONE_ITEM_STATUSES.has(state.status));
+    for (const { item, state } of open) {
+      const overdue = state!.isOverdue ? " (overdue)" : "";
+      lines.push(`  · ${item.label}: ${ITEM_STATUS_WORDS[state!.status] ?? state!.status}${overdue}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/** A folder by id, path ("Clients / Acme") or name; never a guess between several. */
+export async function resolveFolder(client: FlexFilesClient, folder: string, signal?: AbortSignal): Promise<Folder> {
+  const wanted = folder.trim();
+  const { items } = await client.listFolders(OBJECT_ID.test(wanted) ? undefined : wanted, signal);
+  const byId = items.find((f) => f.id === wanted);
+  if (byId) return byId;
+  const lower = wanted.toLowerCase();
+  const exact = items.filter((f) => f.path.toLowerCase() === lower || f.name.toLowerCase() === lower);
+  if (exact.length === 1) return exact[0]!;
+  const candidates = exact.length ? exact : items;
+  if (!candidates.length) {
+    throw new RequestInputError(`No folder you can add files to matches "${wanted}".`);
+  }
+  throw new RequestInputError(
+    `Which folder? "${wanted}" matches ${candidates.length}: ${candidates.slice(0, 10).map((f) => `${f.path} (${f.id})`).join("; ")}. Pass its id.`,
+  );
+}
+
+/** A template by id or name; never a guess between several. */
+export async function resolveTemplate(client: FlexFilesClient, template: string, signal?: AbortSignal): Promise<RequestTemplate> {
+  const wanted = template.trim();
+  const { items } = await client.listRequestTemplates(signal);
+  const byId = items.find((t) => t.id === wanted);
+  if (byId) return byId;
+  const lower = wanted.toLowerCase();
+  const exact = items.filter((t) => t.name.toLowerCase() === lower);
+  if (exact.length === 1) return exact[0]!;
+  const partial = exact.length ? exact : items.filter((t) => t.name.toLowerCase().includes(lower));
+  if (partial.length === 1) return partial[0]!;
+  if (!partial.length) {
+    const names = items.map((t) => t.name).join(", ");
+    throw new RequestInputError(`No template matches "${wanted}".${names ? ` Templates: ${names}.` : " There are no templates yet."}`);
+  }
+  throw new RequestInputError(`Which template? "${wanted}" matches ${partial.map((t) => `${t.name} (${t.id})`).join("; ")}.`);
+}

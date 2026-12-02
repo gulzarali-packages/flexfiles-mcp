@@ -78,3 +78,96 @@ export interface ConversionResult {
 }
 
 export const TERMINAL_STATUSES = new Set(["completed", "failed"]);
+
+// Document requests (API keys with requests:* and contacts:* access).
+
+export interface RequestItem {
+  id: string;
+  type: string;
+  label: string;
+  required?: boolean;
+  description?: string | null;
+}
+
+export interface DocumentRequest {
+  id: string;
+  title: string;
+  message?: string | null;
+  status: "draft" | "sent" | "completed" | "cancelled" | "expired" | string;
+  folderId?: string | null;
+  templateId?: string | null;
+  items: RequestItem[];
+  dueAt?: string | null;
+  counts?: { recipients?: number; completedRecipients?: number; openItems?: number; overdueItems?: number; awaitingReview?: number };
+  sentAt?: string | null;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+  lastActivityAt?: string | null;
+  createdAt?: string | null;
+}
+
+export interface RequestRecipient {
+  id: string;
+  name: string;
+  email?: string | null;
+  contactId?: string | null;
+  status: string;
+  progress?: { required?: number; satisfied?: number };
+  nextDueAt?: string | null;
+  completedAt?: string | null;
+}
+
+export interface ItemProgress {
+  status: "missing" | "submitted" | "accepted" | "rejected" | "declined" | "waived" | string;
+  isOverdue?: boolean;
+  dueAt?: string | null;
+  documentCount?: number;
+}
+
+export interface DocumentRequestDetail {
+  request: DocumentRequest;
+  recipients: RequestRecipient[];
+  /** recipient id -> item id -> progress */
+  matrix: Record<string, Record<string, ItemProgress>>;
+}
+
+export interface Paged<T> {
+  items: T[];
+  total?: number;
+  page?: number;
+  limit?: number;
+}
+
+export interface RequestTemplate {
+  id: string;
+  name: string;
+  description?: string | null;
+  items: RequestItem[];
+  defaults?: { title?: string; message?: string; dueInDays?: number | null };
+}
+
+export interface Folder {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface Contact {
+  id: string;
+  displayName: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  organizationName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  reference?: string | null;
+  tags?: string[];
+  status?: string;
+}
+
+export interface ReminderResult {
+  status?: string;
+  recipient?: RequestRecipient;
+  reminded?: number;
+  results?: { recipientId: string; reminded: boolean; message?: string }[];
+}
