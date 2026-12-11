@@ -2,16 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
-- Document request tools: `list_document_requests`, `get_document_request` (read-only),
-  `create_document_request` and `send_document_request_reminder` (they email people, so they're
-  marked `openWorldHint`), `list_request_templates` and `find_contact`.
-- Folders and templates can be named ("Clients / Acme", "Year-end accounts"); a name that matches
-  more than one returns the choices instead of guessing.
-- A key without the access a tool needs gets a message naming the box to tick under Edit access.
+First npm release. 0.1.0 was never published; its changes are listed here.
 
-## 0.1.0 (unreleased)
-
-First release.
+**Conversions**
 
 - Tools: `convert_file`, `get_conversion`, `list_conversions`, `list_tools` and `get_account`, covering
   all 29 FlexFiles tools.
@@ -21,4 +14,22 @@ First release.
   when a tool makes several files.
 - Long jobs hand back a `conversion_id` after `wait_seconds` (50 by default), with progress updates.
 - Settings are checked against the tool before upload; API errors are passed through as written.
-- The tool list comes from `GET /api/v1/tools`, with a bundled fallback.
+- A conversion that fails comes back as a tool error (`isError`), with FlexFiles' reason.
+- Results carry only the fields each tool's output schema declares, so apps that validate results
+  keep working when the API adds fields.
+- The tool list comes from `GET /api/v1/tools`, with a bundled fallback. The fallback includes Search
+  and Replace's `matchCase` and `wholeWord` settings.
+
+**Document requests**
+
+- Tools: `list_document_requests`, `get_document_request` (read-only),
+  `create_document_request` and `send_document_request_reminder` (they email people, so they're
+  marked `openWorldHint`), `list_request_templates` and `find_contact`.
+- Folders and templates can be named ("Clients / Acme", "Year-end accounts"); a name that matches
+  more than one returns the choices instead of guessing.
+- A key without the access a tool needs gets a message naming the box to tick under Edit access.
+
+**Distribution**
+
+- Listed in the MCP Registry as `io.github.gulzarali-packages/flexfiles-mcp` (`server.json`).
+- Releases are published from GitHub Actions with npm provenance.

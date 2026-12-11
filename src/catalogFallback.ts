@@ -134,6 +134,22 @@ export const FALLBACK_TOOLS: ToolInfo[] = [
         "required": false,
         "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
         "default": "eng"
+      },
+      {
+        "key": "matchCase",
+        "label": "Match case",
+        "type": "boolean",
+        "required": false,
+        "help": "Off: \"freight\" also finds \"Freight\" and \"FREIGHT\", and each replacement copies that match's capitals.",
+        "default": "false"
+      },
+      {
+        "key": "wholeWord",
+        "label": "Whole words only",
+        "type": "boolean",
+        "required": false,
+        "help": "On: \"art\" doesn't match inside \"start\".",
+        "default": "false"
       }
     ]
   },
