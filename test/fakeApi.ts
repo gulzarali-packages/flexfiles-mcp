@@ -138,12 +138,13 @@ export class FakeApi {
       const body = record.json as { title?: string; send?: boolean; recipients?: { name?: string; email?: string }[] };
       const recipients = body.send ? (body.recipients ?? []).map((r, i) => ({ id: `n${i}`, name: r.name ?? r.email, email: r.email, status: "pending", progress: { required: 1, satisfied: 0 } })) : [];
       const request = { ...SAMPLE_DETAIL.request, id: "r9", title: body.title ?? "Year-end accounts", status: body.send ? "sent" : "draft" };
-      return this.ok(res, { request, recipients, matrix: {} }, 201);
+      // addedLater: the real API may grow fields the server doesn't declare.
+      return this.ok(res, { request, recipients, matrix: {}, addedLater: true }, 201);
     }
     const remind = url.pathname.match(/^\/api\/v1\/document-requests\/([^/]+)\/remind$/);
     if (remind && req.method === "POST") return this.ok(res, this.remindAnswer);
     const one = url.pathname.match(/^\/api\/v1\/document-requests\/([^/]+)$/);
-    if (one) return one[1] === "r1" ? this.ok(res, SAMPLE_DETAIL) : this.fail(res, 404, "Request not found");
+    if (one) return one[1] === "r1" ? this.ok(res, { ...SAMPLE_DETAIL, addedLater: true }) : this.fail(res, 404, "Request not found");
     return this.fail(res, 404, "Not found");
   }
 
@@ -165,7 +166,7 @@ export class FakeApi {
       return this.fail(res, 401, "Invalid or revoked API key.");
     }
     if (url.pathname === "/api/v1/auth-check") {
-      return this.ok(res, { userId: "u1", email: "dev@example.com", name: "Dev", plan: "Pro", workspace: "personal", apiKeyName: "MCP", scopes: ["convert"] });
+      return this.ok(res, { userId: "u1", email: "dev@example.com", name: "Dev", plan: "Pro", workspace: "personal", apiKeyName: "MCP", scopes: ["convert"], addedLater: true });
     }
     if (/^\/api\/v1\/(document-request|folders|contacts)/.test(url.pathname)) {
       return this.handleRequests(req, res, url, record);
@@ -211,7 +212,7 @@ export class FakeApi {
       });
     }
     conversion.polls += 1;
-    const view: Record<string, unknown> = { conversionId: conversion.id, action: conversion.action, status, files: [{ name: "report.pdf" }] };
+    const view: Record<string, unknown> = { conversionId: conversion.id, action: conversion.action, status, files: [{ name: "report.pdf" }], addedLater: true };
     if (status === "completed") view.outputCount = conversion.outputCount;
     if (status === "failed") view.error = conversion.error ?? "Conversion failed.";
     return this.ok(res, view);

@@ -31,6 +31,8 @@ describe("document request tools", () => {
     await server.connect(serverTransport);
     client = new Client({ name: "test", version: "1.0.0" });
     await client.connect(clientTransport);
+    // As real apps do; from here the SDK checks results against output schemas.
+    await client.listTools();
   });
   afterEach(async () => {
     await client.close();
