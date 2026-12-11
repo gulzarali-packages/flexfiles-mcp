@@ -48,6 +48,36 @@ const conversionOutputShape = {
   next: z.string().optional().describe("What to do next when the job isn't finished or failed"),
 };
 
+const accountOutputShape = {
+  userId: z.string().optional(),
+  email: z.string().nullable().optional(),
+  name: z.string().nullable().optional(),
+  plan: z.string().nullable().optional(),
+  workspace: z.string().optional(),
+  apiKeyName: z.string().nullable().optional(),
+  scopes: z.array(z.string()).optional(),
+};
+
+const requestDetailShape = {
+  request: z.record(z.string(), z.unknown()),
+  recipients: z.array(z.record(z.string(), z.unknown())),
+  matrix: z.record(z.string(), z.unknown()),
+};
+
+/**
+ * Keeps only the fields an output schema declares. Apps that validate results
+ * (the SDK client does once it has listed the tools) reject any other field,
+ * and the API may add fields at any time.
+ */
+function fitToShape(shape: Record<string, unknown>, value: object): Record<string, unknown> {
+  const source = value as Record<string, unknown>;
+  const fitted: Record<string, unknown> = {};
+  for (const key of Object.keys(shape)) {
+    if (source[key] !== undefined) fitted[key] = source[key];
+  }
+  return fitted;
+}
+
 function errorResult(error: unknown): CallToolResult {
   const message =
     error instanceof InputFileError || error instanceof FlexFilesApiError || error instanceof RequestInputError
@@ -96,7 +126,13 @@ function outcomeResult(outcome: ConversionOutcome): CallToolResult {
     const name = useZip ? outcome.zipFileName : outcome.resultFileName;
     if (url) content.push({ type: "resource_link", uri: url, name: name ?? "FlexFiles result" });
   }
-  return { content, structuredContent: { ...outcome } };
+  // A failed conversion is a failed tool run (MCP: isError), so apps and the
+  // model treat it as an error; the details stay in structuredContent.
+  return {
+    content,
+    structuredContent: fitToShape(conversionOutputShape, outcome),
+    ...(outcome.status === "failed" ? { isError: true } : {}),
+  };
 }
 
 function progressReporter(extra: { _meta?: { progressToken?: string | number }; sendNotification: (n: never) => Promise<void> }): RunOptions["onProgress"] {
@@ -271,14 +307,7 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
       title: "FlexFiles account",
       description: "Show which FlexFiles account and plan the configured API key uses.",
       inputSchema: {},
-      outputSchema: {
-        email: z.string().nullable().optional(),
-        name: z.string().nullable().optional(),
-        plan: z.string().nullable().optional(),
-        workspace: z.string().optional(),
-        apiKeyName: z.string().nullable().optional(),
-        scopes: z.array(z.string()).optional(),
-      },
+      outputSchema: accountOutputShape,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (_args, extra) =>
@@ -286,7 +315,7 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
         const account = await client.authCheck(extra.signal);
         const who = account.email ?? account.name ?? account.userId ?? "unknown account";
         const text = `Connected as ${who} · plan ${account.plan ?? "unknown"} · ${account.workspace ?? "personal"} workspace · key "${account.apiKeyName ?? "unnamed"}"`;
-        return { content: [{ type: "text", text }], structuredContent: { ...account } };
+        return { content: [{ type: "text", text }], structuredContent: fitToShape(accountOutputShape, account) };
       }),
   );
 
@@ -339,17 +368,13 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
       title: "Get document request",
       description: "Show one document request: each person, their status, and which items are still missing, waiting for review or overdue.",
       inputSchema: { request_id: z.string().min(1) },
-      outputSchema: {
-        request: z.record(z.string(), z.unknown()),
-        recipients: z.array(z.record(z.string(), z.unknown())),
-        matrix: z.record(z.string(), z.unknown()),
-      },
+      outputSchema: requestDetailShape,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async (args, extra) =>
       guarded(async () => {
         const detail = await client.getDocumentRequest(args.request_id, extra.signal);
-        return { content: [{ type: "text", text: describeRequestDetail(detail) }], structuredContent: { ...detail } as unknown as Record<string, unknown> };
+        return { content: [{ type: "text", text: describeRequestDetail(detail) }], structuredContent: fitToShape(requestDetailShape, detail) };
       }),
   );
 
@@ -380,11 +405,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         send: z.boolean().optional().describe("Email the recipients now (default true); false saves a draft"),
         save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
       },
-      outputSchema: {
-        request: z.record(z.string(), z.unknown()),
-        recipients: z.array(z.record(z.string(), z.unknown())),
-        matrix: z.record(z.string(), z.unknown()),
-      },
+      outputSchema: requestDetailShape,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (args, extra) =>
@@ -420,7 +441,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
           : `Saved "${detail.request.title}" as a draft (not sent).`;
         return {
           content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
-          structuredContent: { ...detail } as unknown as Record<string, unknown>,
+          structuredContent: fitToShape(requestDetailShape, detail),
         };
       }),
   );

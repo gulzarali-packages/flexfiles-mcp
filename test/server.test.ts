@@ -36,6 +36,9 @@ describe("FlexFiles MCP server", () => {
     await server.connect(serverTransport);
     const mcpClient = new Client({ name: "test", version: "1.0.0" });
     await mcpClient.connect(clientTransport);
+    // Like real apps: once the client has listed the tools, the SDK checks
+    // every structuredContent against the tool's output schema.
+    await mcpClient.listTools();
     return mcpClient;
   }
 
@@ -159,6 +162,7 @@ describe("FlexFiles MCP server", () => {
     api.nextError = "The PDF is password-protected.";
     const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
     expect(result.structuredContent).toMatchObject({ status: "failed", error: "The PDF is password-protected." });
+    expect(result.isError).toBe(true);
     expect(text(result)).toContain("password-protected");
   });
 
