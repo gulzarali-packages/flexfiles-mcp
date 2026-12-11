@@ -1,0 +1,45 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.gulzarali-packages/flexfiles-mcp",
+  "title": "FlexFiles",
+  "description": "Convert, compress, merge, split, OCR and edit PDFs and images, and send document requests.",
+  "websiteUrl": "https://flexfiles.io/en/docs/developer-api/mcp",
+  "icons": [
+    {
+      "src": "https://flexfiles.io/assets/android-chrome-192x192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/gulzarali-packages/flexfiles-mcp",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@flexfiles/mcp",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "FLEXFILES_API_KEY",
+          "description": "FlexFiles API key (Account > API Keys, Pro or Business plan)",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "FLEXFILES_API_URL",
+          "description": "API address; leave unset for https://api.flexfiles.io/api/v1",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

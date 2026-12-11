@@ -1,0 +1,104 @@
+name: Release
+
+# Push a tag like v0.2.0 (matching package.json and server.json) to publish
+# @flexfiles/mcp to npm with provenance and list it in the MCP Registry.
+# npm: trusted publishing (OIDC) once it is set up for the package on
+# npmjs.com, otherwise the NPM_TOKEN secret. A version already on npm is
+# skipped, so a first release published by hand still gets listed.
+# MCP Registry: GitHub OIDC, which grants the io.github.gulzarali-packages/*
+# namespace to workflows in this organization's repositories.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance + trusted publishing, MCP Registry login
+    env:
+      PACKAGE: "@flexfiles/mcp"
+      MCP_PUBLISHER_VERSION: v1.8.1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: npm
+
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@^11.5.1
+
+      - name: Check the tag matches package.json and server.json
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          srv="$(node -p "require('./server.json').version")"
+          srv_pkg="$(node -p "require('./server.json').packages[0].version")"
+          if [ "$tag" != "$pkg" ] || [ "$tag" != "$srv" ] || [ "$tag" != "$srv_pkg" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME, package.json $pkg, server.json $srv / $srv_pkg must all match"
+            exit 1
+          fi
+          echo "VERSION=$tag" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if npm view "$PACKAGE@$VERSION" version >/dev/null 2>&1; then
+            echo "$PACKAGE@$VERSION is already on npm; skipping."
+          else
+            npm publish --provenance --access public
+          fi
+
+      - name: Wait until npm serves the version
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            npm view "$PACKAGE@$VERSION" version >/dev/null 2>&1 && exit 0
+            sleep 10
+          done
+          echo "::error::$PACKAGE@$VERSION did not appear on npm"
+          exit 1
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: List in the MCP Registry
+        run: |
+          set -euo pipefail
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
