@@ -173,7 +173,13 @@ export interface CreateServerOptions {
 }
 
 export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: CreateServerOptions): McpServer {
-  const server = new McpServer({ name: SERVER_NAME, version: VERSION }, { instructions: INSTRUCTIONS });
+  // Apps rarely say where they started the server; without this, assistants
+  // went looking for files with shell commands before using a plain name.
+  const workingFolder = cwd ?? process.cwd();
+  const server = new McpServer(
+    { name: SERVER_NAME, version: VERSION },
+    { instructions: `${INSTRUCTIONS}\nRelative file paths are read from ${workingFolder}.` },
+  );
   const runner = new ConversionRunner(client, catalog, cwd, fetchImpl, pollTiming);
   const actions = catalog.tools.map((tool) => tool.action) as [string, ...string[]];
 
@@ -192,7 +198,7 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
           .array(z.string().min(1))
           .min(1)
           .max(10)
-          .describe("Local file paths (absolute, or relative to the working directory) or https links, in order"),
+          .describe(`Local file paths (absolute, or relative to ${workingFolder}) or https links, in order`),
         options: z
           .record(z.string(), z.unknown())
           .optional()
