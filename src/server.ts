@@ -112,6 +112,7 @@ function describeOutcome(outcome: ConversionOutcome): string {
   }
   if ((outcome.outputCount ?? 1) > 1) lines.push(`${outcome.outputCount} output files, delivered as one ZIP.`);
   if (outcome.resultNotice) lines.push(`Note from FlexFiles: ${JSON.stringify(outcome.resultNotice)}`);
+  if (outcome.next) lines.push(outcome.next);
   return lines.join("\n");
 }
 

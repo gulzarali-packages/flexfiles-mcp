@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -60,6 +60,7 @@ describe("FlexFiles MCP server", () => {
     api.createStatus = 202;
     api.toolsAvailable = true;
     api.resultFileName = "report_compressed.pdf";
+    api.downloadStatus = 200;
     client = await connect();
   });
 
@@ -151,10 +152,36 @@ describe("FlexFiles MCP server", () => {
   });
 
   it("returns links only when download is false", async () => {
-    const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], download: false });
+    const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], download: false, save_to: "unused" });
     expect((result.structuredContent as { savedFiles?: string[] }).savedFiles).toBeUndefined();
     expect(text(result)).toContain(`${api.url}/download/`);
     expect(await readdir(dir)).not.toContain("report_compressed.pdf");
+    // save_to isn't created when nothing is saved there.
+    expect(await readdir(dir)).not.toContain("unused");
+  });
+
+  it("checks save_to before uploading: a file, or a folder it can't write to", async () => {
+    const onFile = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], save_to: "second.pdf" });
+    expect(onFile.isError).toBe(true);
+    expect(text(onFile)).toMatch(/save_to is a file, not a folder/);
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      const locked = path.join(dir, "locked");
+      await mkdir(locked);
+      await chmod(locked, 0o555);
+      const readOnly = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], save_to: "locked" });
+      await chmod(locked, 0o755);
+      expect(readOnly.isError).toBe(true);
+      expect(text(readOnly)).toMatch(/Can't write to the folder/);
+    }
+    expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(0);
+  });
+
+  it("keeps the links when a finished result can't be saved", async () => {
+    api.downloadStatus = 500;
+    const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ status: "completed", resultUrl: expect.stringContaining("/download/") });
+    expect(text(result)).toMatch(/couldn't be saved in .*call get_conversion with conversion_id/s);
   });
 
   it("reports a failed conversion with FlexFiles' reason", async () => {

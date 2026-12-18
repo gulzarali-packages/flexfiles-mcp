@@ -1,5 +1,5 @@
 import { createWriteStream } from "node:fs";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { access, constants, mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -29,15 +29,26 @@ function candidateName(name: string, attempt: number): string {
   return `${name.slice(0, name.length - extension.length)} (${attempt})${extension}`;
 }
 
+/**
+ * Makes sure `value` is a folder results can be written to, creating it if
+ * needed. Called before anything is uploaded, so a bad save_to costs no
+ * conversion.
+ */
 export async function prepareDirectory(value: string, cwd: string): Promise<string> {
   const directory = resolveLocalPath(value, cwd);
+  const existing = await stat(directory).catch(() => undefined);
+  if (existing && !existing.isDirectory()) {
+    throw new InputFileError(`save_to is a file, not a folder: ${directory}`);
+  }
   try {
     await mkdir(directory, { recursive: true });
   } catch (error) {
-    throw new InputFileError(`Can't create the folder ${directory}: ${(error as Error).message}`);
+    throw new InputFileError(`Can't create the folder ${directory}: ${(error as NodeJS.ErrnoException).code ?? (error as Error).message}. Choose another save_to.`);
   }
-  if (!(await stat(directory)).isDirectory()) {
-    throw new InputFileError(`save_to is not a folder: ${directory}`);
+  try {
+    await access(directory, constants.W_OK);
+  } catch {
+    throw new InputFileError(`Can't write to the folder ${directory}. Choose another save_to.`);
   }
   return directory;
 }

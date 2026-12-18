@@ -179,14 +179,16 @@ export class ConversionRunner {
     for (const [key, value] of Object.entries(fields)) form.append(key, value);
     if (background) await appendFile(form, "backgroundImage", background);
 
-    const saveDir = args.saveTo ? await prepareDirectory(args.saveTo, this.cwd) : this.defaultSaveDir(files);
+    // Only checked (and created) when the result will be saved here.
+    const download = args.download ?? true;
+    const saveDir = args.saveTo && download ? await prepareDirectory(args.saveTo, this.cwd) : this.defaultSaveDir(files);
     const inputNames = files.map((file) => (file.type === "local" ? file.name : file.url));
 
     const created = await this.client.createConversion(form, run.signal);
     this.saveDirs.set(created.conversionId, saveDir);
     const waitSeconds = Math.min(Math.max(args.waitSeconds ?? DEFAULT_WAIT_SECONDS, 0), MAX_WAIT_SECONDS);
     const latest = await this.waitFor({ ...created, action: created.action ?? tool.action }, waitSeconds, run);
-    return this.finish(latest, inputNames, { download: args.download ?? true, saveDir }, run);
+    return this.finish(latest, inputNames, { download, saveDir }, run);
   }
 
   async status(
@@ -195,10 +197,11 @@ export class ConversionRunner {
   ): Promise<ConversionOutcome> {
     const conversion = await this.client.getConversion(args.conversionId, run.signal);
     const latest = await this.waitFor(conversion, Math.min(Math.max(args.waitSeconds ?? 0, 0), MAX_WAIT_SECONDS), run);
-    const saveDir = args.saveTo
+    const download = args.download ?? true;
+    const saveDir = args.saveTo && download
       ? await prepareDirectory(args.saveTo, this.cwd)
       : this.saveDirs.get(args.conversionId) ?? this.defaultSaveDir([]);
-    return this.finish(latest, [], { download: args.download ?? true, saveDir }, run);
+    return this.finish(latest, [], { download, saveDir }, run);
   }
 
   private async waitFor(conversion: Conversion, waitSeconds: number, run: RunOptions): Promise<Conversion> {
@@ -234,7 +237,17 @@ export class ConversionRunner {
     const result = await this.client.getResult(outcome.conversionId, run.signal);
     Object.assign(outcome, linksFrom(result));
     if (options.download) {
-      outcome.savedFiles = await this.save(outcome, result, options.saveDir, run.signal);
+      try {
+        outcome.savedFiles = await this.save(outcome, result, options.saveDir, run.signal);
+      } catch (error) {
+        if (run.signal?.aborted) throw error;
+        // The conversion is done (and counted): hand back the links and the
+        // id instead of losing the result to a local disk problem.
+        const reason = (error as NodeJS.ErrnoException).code ?? (error as Error).message;
+        outcome.next =
+          `The result is ready but couldn't be saved in ${options.saveDir} (${reason}). ` +
+          `Use the download link, or call get_conversion with conversion_id "${outcome.conversionId}" and another save_to.`;
+      }
     }
     return outcome;
   }

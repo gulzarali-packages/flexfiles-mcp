@@ -57,14 +57,26 @@ export function describeRequestDetail(detail: DocumentRequestDetail): string {
   return lines.join("\n");
 }
 
+/** "Clients/Acme", "clients / acme " and "Clients / Acme" all read the same. */
+const normalPath = (value: string) =>
+  value
+    .split("/")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" / ")
+    .toLowerCase();
+
 /** A folder by id, path ("Clients / Acme") or name; never a guess between several. */
 export async function resolveFolder(client: FlexFilesClient, folder: string, signal?: AbortSignal): Promise<Folder> {
   const wanted = folder.trim();
-  const { items } = await client.listFolders(OBJECT_ID.test(wanted) ? undefined : wanted, signal);
+  // FlexFiles searches paths as "Clients / Acme"; ask for the last part so a
+  // path typed without spaces still finds its folder.
+  const search = OBJECT_ID.test(wanted) ? undefined : wanted.split("/").map((part) => part.trim()).filter(Boolean).pop() ?? wanted;
+  const { items } = await client.listFolders(search, signal);
   const byId = items.find((f) => f.id === wanted);
   if (byId) return byId;
-  const lower = wanted.toLowerCase();
-  const exact = items.filter((f) => f.path.toLowerCase() === lower || f.name.toLowerCase() === lower);
+  const lower = normalPath(wanted);
+  const exact = items.filter((f) => normalPath(f.path) === lower || f.name.toLowerCase() === lower);
   if (exact.length === 1) return exact[0]!;
   const candidates = exact.length ? exact : items;
   if (!candidates.length) {

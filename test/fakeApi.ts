@@ -62,6 +62,7 @@ export class FakeApi {
   createMessage?: string;
   resultBytes = Buffer.from("%PDF-1.7\nconverted\n");
   resultFileName = "report_compressed.pdf";
+  downloadStatus = 200;
   // Document requests: a 403 "does not have the '<scope>' scope" when set.
   missingScope?: string;
   folders = [
@@ -154,8 +155,8 @@ export class FakeApi {
     this.requests.push(record);
 
     if (url.pathname.startsWith("/download/")) {
-      res.writeHead(200, { "Content-Type": "application/octet-stream" });
-      res.end(this.resultBytes);
+      res.writeHead(this.downloadStatus, { "Content-Type": "application/octet-stream" });
+      res.end(this.downloadStatus === 200 ? this.resultBytes : "");
       return;
     }
     if (url.pathname === "/api/v1/tools") {
