@@ -135,7 +135,7 @@ describe("document request tools", () => {
     api.remindAnswer = { reminded: 1, results: [{ recipientId: "p1", reminded: true }, { recipientId: "p3", reminded: false, message: "You already sent a reminder in the last 24 hours" }] };
     const all = await call("send_document_request_reminder", { request_id: "r1" });
     expect(sent("POST", "/api/v1/document-requests/r1/remind")[1]!.json).toEqual({});
-    expect(text(all)).toBe("Reminded 1 person. Not reminded: You already sent a reminder in the last 24 hours");
+    expect(text(all)).toBe("Reminded 1 person. Not reminded: You already sent a reminder in the last 24 hours.");
 
     const stranger = await call("send_document_request_reminder", { request_id: "r1", recipient_email: "bob@example.com" });
     expect(text(stranger)).toBe("No one with the email bob@example.com is on this request. Recipients: sam@example.com, ana@example.com.");

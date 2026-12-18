@@ -483,7 +483,8 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         const result = await client.remindDocumentRequest(args.request_id, recipientId, extra.signal);
         const reminded = result.recipient ? 1 : result.reminded ?? 0;
         const notReminded = (result.results ?? []).filter((r) => !r.reminded).map((r) => r.message ?? "not reminded");
-        const text = `Reminded ${reminded} ${reminded === 1 ? "person" : "people"}.${notReminded.length ? ` Not reminded: ${notReminded.join(" ")}` : ""}`;
+        const reasons = notReminded.map((reason) => (/[.!?]$/.test(reason) ? reason : `${reason}.`));
+        const text = `Reminded ${reminded} ${reminded === 1 ? "person" : "people"}.${reasons.length ? ` Not reminded: ${reasons.join(" ")}` : ""}`;
         return { content: [{ type: "text", text }], structuredContent: { reminded, notReminded } };
       }),
   );
