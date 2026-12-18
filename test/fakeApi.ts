@@ -63,6 +63,8 @@ export class FakeApi {
   resultBytes = Buffer.from("%PDF-1.7\nconverted\n");
   resultFileName = "report_compressed.pdf";
   downloadStatus = 200;
+  // The input name the API reports for a conversion.
+  inputName = "report.pdf";
   // Document requests: a 403 "does not have the '<scope>' scope" when set.
   missingScope?: string;
   folders = [
@@ -213,7 +215,7 @@ export class FakeApi {
       });
     }
     conversion.polls += 1;
-    const view: Record<string, unknown> = { conversionId: conversion.id, action: conversion.action, status, files: [{ name: "report.pdf" }], addedLater: true };
+    const view: Record<string, unknown> = { conversionId: conversion.id, action: conversion.action, status, files: [{ name: this.inputName }], addedLater: true };
     if (status === "completed") view.outputCount = conversion.outputCount;
     if (status === "failed") view.error = conversion.error ?? "Conversion failed.";
     return this.ok(res, view);

@@ -279,12 +279,22 @@ export class ConversionRunner {
    * after the tool instead ("report - Compress PDF.pdf") says what it is.
    */
   private resultName(name: string, outcome: ConversionOutcome): string {
-    const inputs = new Set(outcome.inputFiles.map((input) => path.basename(input).toLowerCase()));
-    if (!inputs.has(name.toLowerCase())) return name;
+    const inputs = new Set(outcome.inputFiles.map((input) => sameNameKey(path.basename(input))));
+    if (!inputs.has(sameNameKey(name))) return name;
     const label = (outcome.action && this.catalog.get(outcome.action)?.label) || outcome.action || "converted";
     const extension = path.extname(name);
     return safeFileName(`${name.slice(0, name.length - extension.length)} - ${label}${extension}`, name);
   }
+}
+
+// Extensions that are the same kind of file: "photo.jpeg" next to "photo.jpg"
+// reads as the original, so it gets the tool's name too.
+const SAME_EXTENSION: Record<string, string> = { ".jpeg": ".jpg", ".tif": ".tiff", ".htm": ".html" };
+
+function sameNameKey(name: string): string {
+  const lower = name.toLowerCase();
+  const extension = path.extname(lower);
+  return lower.slice(0, lower.length - extension.length) + (SAME_EXTENSION[extension] ?? extension);
 }
 
 function linksFrom(result: ConversionResult): Partial<ConversionOutcome> {
