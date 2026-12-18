@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.1 (unreleased)
+
+Fixes from a deep test of 0.2.0 (local and production, plus real Claude Code runs).
+
+- `save_to` is checked before anything is uploaded: a file, or a folder that can't be written to,
+  is refused without using a conversion. If a finished result still can't be saved, the answer keeps
+  its download link and says how to collect it with `get_conversion`.
+- `get_conversion` with another `save_to` saves a copy there; `download: false` no longer creates
+  the `save_to` folder.
+- A folder path typed without spaces ("Clients/Acme") finds the folder FlexFiles shows as
+  "Clients / Acme".
+- The server tells the assistant which folder relative file paths are read from.
+- A result whose name differs from the input only by jpg/jpeg (or tif/tiff, htm/html) is named after
+  the tool ("photo - Remove background.jpeg").
+- Clear message on Node.js older than 20 instead of a SyntaxError.
+- Messages: a 404 that isn't the API's points at `FLEXFILES_API_URL`; "try again in N seconds" only
+  on real rate limits (not on "reminder already sent today"); "Compare plans" on plan answers.
+
+## 0.2.0 (2026-12-18)
 
 First npm release. 0.1.0 was never published; its changes are listed here.
 
