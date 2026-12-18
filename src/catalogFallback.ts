@@ -3,842 +3,850 @@ import type { ToolInfo } from "./api/types.js";
 
 export const FALLBACK_TOOLS: ToolInfo[] = [
   {
-    "action": "merge-pdf",
-    "label": "Merge PDF",
-    "summary": "Combine PDFs into one file, in the order given.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 2,
+    "action": "merge-pdf",
+    "filesHelp": "2 or 3 PDFs in the order they should appear.",
+    "label": "Merge PDF",
     "maxFiles": 3,
+    "minFiles": 2,
     "settings": [],
-    "filesHelp": "2 or 3 PDFs in the order they should appear."
+    "summary": "Combine PDFs into one file, in the order given."
   },
   {
-    "action": "add-page-to-pdf",
-    "label": "Add pages to PDF",
-    "summary": "Insert the pages of a second PDF into the first one.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 2,
+    "action": "add-page-to-pdf",
+    "filesHelp": "Exactly 2 PDFs: the main document first, then the pages to insert.",
+    "label": "Add pages to PDF",
     "maxFiles": 2,
+    "minFiles": 2,
     "settings": [
       {
+        "help": "Page of the main document to insert after; 0 puts the pages before page 1.",
         "key": "position",
         "label": "Insert after page",
-        "type": "integer",
         "required": true,
-        "help": "Page number of the main document to insert after (1 or greater)."
+        "type": "integer"
+      },
+      {
+        "default": "all",
+        "help": "Pages of the second PDF to insert, e.g. 1,3-4. Leave empty (or all) for every page.",
+        "key": "pageNumbers",
+        "label": "Pages to add",
+        "required": false,
+        "type": "string"
       }
     ],
-    "filesHelp": "Exactly 2 PDFs: the main document first, then the pages to insert."
+    "summary": "Insert the pages of a second PDF into the first one."
   },
   {
-    "action": "protect-pdf",
-    "label": "Protect PDF",
-    "summary": "Add a password to a PDF.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "protect-pdf",
+    "label": "Protect PDF",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
         "key": "password",
         "label": "New password",
-        "type": "password",
-        "required": true
+        "required": true,
+        "type": "password"
       }
-    ]
+    ],
+    "summary": "Add a password to a PDF."
   },
   {
-    "action": "unlock-pdf",
-    "label": "Unlock PDF",
-    "summary": "Remove the password from a PDF you know the password for.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "unlock-pdf",
+    "label": "Unlock PDF",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
         "key": "password",
         "label": "Current password",
-        "type": "password",
-        "required": true
+        "required": true,
+        "type": "password"
       }
-    ]
+    ],
+    "summary": "Remove the password from a PDF you know the password for."
   },
   {
-    "action": "search-and-replace",
-    "label": "Search and replace text in PDF",
-    "summary": "Find text in a PDF and replace it.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "search-and-replace",
+    "label": "Search and replace text in PDF",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
         "key": "searchText",
         "label": "Find",
-        "type": "string",
-        "required": true
+        "required": true,
+        "type": "string"
       },
       {
         "key": "replaceText",
         "label": "Replace with",
-        "type": "string",
-        "required": true
+        "required": true,
+        "type": "string"
       },
       {
-        "key": "pageOption",
-        "label": "Pages",
-        "type": "string",
-        "required": false,
         "choices": [
           {
-            "value": "all",
-            "label": "All pages"
+            "label": "All pages",
+            "value": "all"
           },
           {
-            "value": "specific",
-            "label": "One page"
+            "label": "One page",
+            "value": "specific"
           },
           {
-            "value": "range",
-            "label": "Page range"
+            "label": "Page range",
+            "value": "range"
           }
         ],
-        "default": "all"
+        "default": "all",
+        "key": "pageOption",
+        "label": "Pages",
+        "required": false,
+        "type": "string"
       },
       {
+        "help": "Required when pageOption is specific.",
         "key": "specificPage",
         "label": "Page",
-        "type": "integer",
         "required": false,
-        "help": "Required when pageOption is specific."
+        "type": "integer"
       },
       {
+        "help": "Required when pageOption is range, e.g. 1-3 or 1, 4, 6-8.",
         "key": "pageRange",
         "label": "Page range",
-        "type": "string",
         "required": false,
-        "help": "Required when pageOption is range, e.g. 1-3 or 1, 4, 6-8."
+        "type": "string"
       },
       {
+        "default": "eng",
+        "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
         "key": "ocrLanguage",
         "label": "OCR language",
-        "type": "string",
         "required": false,
-        "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
-        "default": "eng"
+        "type": "string"
       },
       {
+        "default": "false",
+        "help": "Off: \"freight\" also finds \"Freight\" and \"FREIGHT\", and each replacement copies that match's capitals.",
         "key": "matchCase",
         "label": "Match case",
-        "type": "boolean",
         "required": false,
-        "help": "Off: \"freight\" also finds \"Freight\" and \"FREIGHT\", and each replacement copies that match's capitals.",
-        "default": "false"
+        "type": "boolean"
       },
       {
+        "default": "false",
+        "help": "On: \"art\" doesn't match inside \"start\".",
         "key": "wholeWord",
         "label": "Whole words only",
-        "type": "boolean",
         "required": false,
-        "help": "On: \"art\" doesn't match inside \"start\".",
-        "default": "false"
+        "type": "boolean"
       }
-    ]
+    ],
+    "summary": "Find text in a PDF and replace it."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "split-pdf",
     "label": "Split PDF",
-    "summary": "Split a PDF into several files with a fixed number of pages each.",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "help": "How many pages go into each output PDF.",
         "key": "splitPages",
         "label": "Pages per file",
-        "type": "integer",
         "required": true,
-        "help": "How many pages go into each output PDF."
+        "type": "integer"
       }
-    ]
+    ],
+    "summary": "Split a PDF into several files with a fixed number of pages each."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "remove-pdf-pages",
     "label": "Remove PDF pages",
-    "summary": "Delete pages from a PDF.",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "help": "Comma-separated page numbers or ranges, e.g. 2,4,7-9.",
         "key": "pagesToRemove",
         "label": "Pages to remove",
-        "type": "string",
         "required": true,
-        "help": "Comma-separated page numbers or ranges, e.g. 2,4,7-9."
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Delete pages from a PDF."
   },
   {
-    "action": "add-header-footer",
-    "label": "Add header and footer",
-    "summary": "Add header and/or footer text to PDF pages.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "add-header-footer",
+    "label": "Add header and footer",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
         "key": "headerText",
         "label": "Header text",
-        "type": "string",
-        "required": false
+        "required": false,
+        "type": "string"
       },
       {
         "key": "footerText",
         "label": "Footer text",
-        "type": "string",
-        "required": false
+        "required": false,
+        "type": "string"
       },
       {
+        "default": "all",
+        "help": "all, or comma-separated page numbers.",
         "key": "pageNumbers",
         "label": "Pages",
-        "type": "string",
         "required": false,
-        "help": "all, or comma-separated page numbers.",
-        "default": "all"
+        "type": "string"
       }
     ],
-    "settingsHelp": "Set headerText, footerText or both; with neither the PDF comes back unchanged."
+    "settingsHelp": "Set headerText, footerText or both; with neither the PDF comes back unchanged.",
+    "summary": "Add header and/or footer text to PDF pages."
   },
   {
-    "action": "add-link-to-pdf",
-    "label": "Add links to PDF",
-    "summary": "Make URLs and email addresses in a PDF clickable, or link chosen text.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "add-link-to-pdf",
+    "label": "Add links to PDF",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "default": "true",
         "key": "autoLink",
         "label": "Link URLs and emails found in the text",
-        "type": "boolean",
         "required": false,
-        "default": "true"
+        "type": "boolean"
       },
       {
+        "help": "Use together with linkUrl.",
         "key": "linkText",
         "label": "Text to link",
-        "type": "string",
         "required": false,
-        "help": "Use together with linkUrl."
+        "type": "string"
       },
       {
         "key": "linkUrl",
         "label": "Link URL",
-        "type": "string",
-        "required": false
+        "required": false,
+        "type": "string"
       },
       {
+        "help": "JSON list, e.g. [{\"text\":\"contact us\",\"url\":\"https://example.com\"}]",
         "key": "manualLinks",
         "label": "Several text links",
-        "type": "json",
         "required": false,
-        "help": "JSON list, e.g. [{\"text\":\"contact us\",\"url\":\"https://example.com\"}]"
+        "type": "json"
       },
       {
+        "help": "JSON list, e.g. [{\"text\":\"Contact\",\"url\":\"https://example.com\",\"page\":1,\"x\":50,\"y\":700}]",
         "key": "newLinks",
         "label": "New clickable text",
-        "type": "json",
         "required": false,
-        "help": "JSON list, e.g. [{\"text\":\"Contact\",\"url\":\"https://example.com\",\"page\":1,\"x\":50,\"y\":700}]"
+        "type": "json"
       },
       {
+        "help": "Limits automatic linking to these pages.",
         "key": "pageNumbers",
         "label": "Pages",
-        "type": "string",
         "required": false,
-        "help": "Limits automatic linking to these pages."
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Make URLs and email addresses in a PDF clickable, or link chosen text."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "pdf-to-jpg",
     "label": "PDF to JPG",
-    "summary": "Turn PDF pages into JPG images.",
+    "maxFiles": 1,
+    "minFiles": 1,
+    "settings": [
+      {
+        "help": "Comma-separated page numbers or ranges, e.g. 1,3,5-7. Leave empty for every page.",
+        "key": "selectedPages",
+        "label": "Pages",
+        "required": false,
+        "type": "string"
+      }
+    ],
+    "summary": "Turn PDF pages into JPG images."
+  },
+  {
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
-    "maxFiles": 1,
-    "settings": [
-      {
-        "key": "selectedPages",
-        "label": "Pages",
-        "type": "string",
-        "required": false,
-        "help": "Comma-separated page numbers or ranges, e.g. 1,3,5-7. Leave empty for every page."
-      }
-    ]
-  },
-  {
     "action": "pdf-to-word",
     "label": "PDF to Word",
-    "summary": "Convert a PDF to an editable Word document (.docx).",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "help": "Comma-separated page numbers or ranges, e.g. 1,3,5-7. Leave empty for every page.",
         "key": "selectedPages",
         "label": "Pages",
-        "type": "string",
         "required": false,
-        "help": "Comma-separated page numbers or ranges, e.g. 1,3,5-7. Leave empty for every page."
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Convert a PDF to an editable Word document (.docx)."
   },
   {
-    "action": "html-to-pdf",
-    "label": "HTML to PDF",
-    "summary": "Convert an HTML file to PDF.",
     "accepts": [
       "html"
     ],
-    "minFiles": 1,
+    "action": "html-to-pdf",
+    "label": "HTML to PDF",
     "maxFiles": 1,
-    "settings": []
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Convert an HTML file to PDF."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "pdf-to-html",
     "label": "PDF to HTML",
-    "summary": "Convert a PDF to an HTML page.",
+    "maxFiles": 1,
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Convert a PDF to an HTML page."
+  },
+  {
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
-    "maxFiles": 1,
-    "settings": []
-  },
-  {
     "action": "pdf-to-pptx",
     "label": "PDF to PowerPoint",
-    "summary": "Convert a PDF to a PowerPoint presentation (.pptx).",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "help": "Comma-separated page numbers or ranges, e.g. 1,3,5-7. Leave empty for every page.",
         "key": "selectedPages",
         "label": "Pages",
-        "type": "string",
         "required": false,
-        "help": "Comma-separated page numbers or ranges, e.g. 1,3,5-7. Leave empty for every page."
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Convert a PDF to a PowerPoint presentation (.pptx)."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "pdf-to-txt",
     "label": "PDF to Text",
-    "summary": "Extract the text of a PDF into a .txt file.",
+    "maxFiles": 1,
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Extract the text of a PDF into a .txt file."
+  },
+  {
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
-    "maxFiles": 1,
-    "settings": []
-  },
-  {
     "action": "extract-pdf-images",
     "label": "Extract images from PDF",
-    "summary": "Save the images inside a PDF as separate files.",
+    "maxFiles": 1,
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Save the images inside a PDF as separate files."
+  },
+  {
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
-    "maxFiles": 1,
-    "settings": []
-  },
-  {
     "action": "pdf-to-excel",
     "label": "PDF to Excel",
-    "summary": "Extract tables from a PDF into an Excel workbook (.xlsx).",
+    "maxFiles": 1,
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Extract tables from a PDF into an Excel workbook (.xlsx)."
+  },
+  {
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
-    "maxFiles": 1,
-    "settings": []
-  },
-  {
     "action": "compress-pdf",
     "label": "Compress PDF",
-    "summary": "Make a PDF file smaller.",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "default": "50",
+        "help": "1-100. Higher means a smaller, more lossy file.",
         "key": "compressionLevel",
         "label": "Compression level",
-        "type": "integer",
         "required": false,
-        "help": "1-100. Higher means a smaller, more lossy file.",
-        "default": "50"
+        "type": "integer"
       },
       {
-        "key": "compressionPreset",
-        "label": "Compression preset",
-        "type": "string",
-        "required": false,
         "choices": [
           {
-            "value": "minimal",
-            "label": "Minimal"
+            "label": "Minimal",
+            "value": "minimal"
           },
           {
-            "value": "balanced",
-            "label": "Balanced"
+            "label": "Balanced",
+            "value": "balanced"
           },
           {
-            "value": "maximum",
-            "label": "Maximum"
+            "label": "Maximum",
+            "value": "maximum"
           }
         ],
-        "default": "balanced"
+        "default": "balanced",
+        "key": "compressionPreset",
+        "label": "Compression preset",
+        "required": false,
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Make a PDF file smaller."
   },
   {
+    "accepts": [
+      "image"
+    ],
     "action": "convert-image",
     "label": "Convert image format",
-    "summary": "Convert images to another format (PNG, JPEG, WebP and more).",
-    "accepts": [
-      "image"
-    ],
-    "minFiles": 1,
     "maxFiles": 5,
+    "minFiles": 1,
     "settings": [
       {
+        "choices": [
+          {
+            "label": "PNG",
+            "value": "png"
+          },
+          {
+            "label": "JPEG",
+            "value": "jpeg"
+          },
+          {
+            "label": "WebP",
+            "value": "webp"
+          },
+          {
+            "label": "GIF",
+            "value": "gif"
+          },
+          {
+            "label": "BMP",
+            "value": "bmp"
+          },
+          {
+            "label": "TIFF",
+            "value": "tiff"
+          },
+          {
+            "label": "ICO",
+            "value": "ico"
+          }
+        ],
+        "default": "png",
+        "help": "Files already in this format are rejected.",
         "key": "outPutFormat",
         "label": "Convert to",
-        "type": "string",
         "required": false,
-        "help": "Files already in this format are rejected.",
-        "choices": [
-          {
-            "value": "png",
-            "label": "PNG"
-          },
-          {
-            "value": "jpeg",
-            "label": "JPEG"
-          },
-          {
-            "value": "webp",
-            "label": "WebP"
-          },
-          {
-            "value": "gif",
-            "label": "GIF"
-          },
-          {
-            "value": "bmp",
-            "label": "BMP"
-          },
-          {
-            "value": "tiff",
-            "label": "TIFF"
-          },
-          {
-            "value": "ico",
-            "label": "ICO"
-          }
-        ],
-        "default": "png"
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Convert images to another format (PNG, JPEG, WebP and more)."
   },
   {
+    "accepts": [
+      "image"
+    ],
     "action": "enhance-image",
     "label": "Enhance image",
-    "summary": "Upscale and sharpen images.",
-    "accepts": [
-      "image"
-    ],
-    "minFiles": 1,
     "maxFiles": 5,
+    "minFiles": 1,
     "settings": [
       {
+        "choices": [
+          {
+            "label": "1x",
+            "value": "1"
+          },
+          {
+            "label": "2x",
+            "value": "2"
+          },
+          {
+            "label": "4x",
+            "value": "4"
+          }
+        ],
+        "default": "2",
         "key": "enhanceScale",
         "label": "Upscale",
-        "type": "string",
         "required": false,
-        "choices": [
-          {
-            "value": "1",
-            "label": "1x"
-          },
-          {
-            "value": "2",
-            "label": "2x"
-          },
-          {
-            "value": "4",
-            "label": "4x"
-          }
-        ],
-        "default": "2"
+        "type": "string"
       },
       {
+        "choices": [
+          {
+            "label": "Low",
+            "value": "low"
+          },
+          {
+            "label": "Balanced",
+            "value": "balanced"
+          },
+          {
+            "label": "High",
+            "value": "high"
+          }
+        ],
+        "default": "balanced",
         "key": "enhanceStrength",
         "label": "Strength",
-        "type": "string",
         "required": false,
-        "choices": [
-          {
-            "value": "low",
-            "label": "Low"
-          },
-          {
-            "value": "balanced",
-            "label": "Balanced"
-          },
-          {
-            "value": "high",
-            "label": "High"
-          }
-        ],
-        "default": "balanced"
+        "type": "string"
       },
       {
+        "choices": [
+          {
+            "label": "PNG",
+            "value": "png"
+          },
+          {
+            "label": "JPEG",
+            "value": "jpeg"
+          },
+          {
+            "label": "WebP",
+            "value": "webp"
+          }
+        ],
         "key": "outPutFormat",
         "label": "Output format",
-        "type": "string",
         "required": false,
-        "choices": [
-          {
-            "value": "png",
-            "label": "PNG"
-          },
-          {
-            "value": "jpeg",
-            "label": "JPEG"
-          },
-          {
-            "value": "webp",
-            "label": "WebP"
-          }
-        ]
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Upscale and sharpen images."
   },
   {
-    "action": "remove-background",
-    "label": "Remove image background",
-    "summary": "Remove the background from images, or replace it with a colour or another image.",
     "accepts": [
       "image"
     ],
-    "minFiles": 1,
-    "maxFiles": 3,
-    "settings": [
-      {
-        "key": "backgroundType",
-        "label": "New background",
-        "type": "string",
-        "required": false,
-        "choices": [
-          {
-            "value": "transparent",
-            "label": "Transparent"
-          },
-          {
-            "value": "color",
-            "label": "Solid colour"
-          },
-          {
-            "value": "image",
-            "label": "Another image"
-          }
-        ],
-        "default": "transparent"
-      },
-      {
-        "key": "backgroundColor",
-        "label": "Background colour",
-        "type": "string",
-        "required": false,
-        "help": "Hex colour such as #ffffff, used when backgroundType is color."
-      }
-    ],
+    "action": "remove-background",
     "extraFiles": [
       {
+        "help": "Required when backgroundType is image. Sent as its own multipart part.",
         "key": "backgroundImage",
         "label": "Background image",
-        "type": "file",
         "required": false,
-        "help": "Required when backgroundType is image. Sent as its own multipart part."
+        "type": "file"
       }
-    ]
+    ],
+    "label": "Remove image background",
+    "maxFiles": 3,
+    "minFiles": 1,
+    "settings": [
+      {
+        "choices": [
+          {
+            "label": "Transparent",
+            "value": "transparent"
+          },
+          {
+            "label": "Solid colour",
+            "value": "color"
+          },
+          {
+            "label": "Another image",
+            "value": "image"
+          }
+        ],
+        "default": "transparent",
+        "key": "backgroundType",
+        "label": "New background",
+        "required": false,
+        "type": "string"
+      },
+      {
+        "help": "Hex colour such as #ffffff, used when backgroundType is color.",
+        "key": "backgroundColor",
+        "label": "Background colour",
+        "required": false,
+        "type": "string"
+      }
+    ],
+    "summary": "Remove the background from images, or replace it with a colour or another image."
   },
   {
-    "action": "tiny-image",
-    "label": "Compress image",
-    "summary": "Make images smaller.",
     "accepts": [
       "image"
     ],
-    "minFiles": 1,
+    "action": "tiny-image",
+    "label": "Compress image",
     "maxFiles": 10,
+    "minFiles": 1,
     "settings": [
       {
+        "default": "50",
+        "help": "1-100. Higher means a smaller, more lossy file.",
         "key": "compressionLevel",
         "label": "Compression level",
-        "type": "integer",
         "required": false,
-        "help": "1-100. Higher means a smaller, more lossy file.",
-        "default": "50"
+        "type": "integer"
       },
       {
-        "key": "compressionPreset",
-        "label": "Compression preset",
-        "type": "string",
-        "required": false,
         "choices": [
           {
-            "value": "minimal",
-            "label": "Minimal"
+            "label": "Minimal",
+            "value": "minimal"
           },
           {
-            "value": "balanced",
-            "label": "Balanced"
+            "label": "Balanced",
+            "value": "balanced"
           },
           {
-            "value": "maximum",
-            "label": "Maximum"
+            "label": "Maximum",
+            "value": "maximum"
           }
         ],
-        "default": "balanced"
+        "default": "balanced",
+        "key": "compressionPreset",
+        "label": "Compression preset",
+        "required": false,
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Make images smaller."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "ocr-pdf",
     "label": "OCR PDF",
-    "summary": "Make a scanned PDF's text searchable and selectable.",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "default": "eng",
+        "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
         "key": "ocrLanguage",
         "label": "OCR language",
-        "type": "string",
         "required": false,
-        "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
-        "default": "eng"
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Make a scanned PDF's text searchable and selectable."
   },
   {
-    "action": "deskew-pdf",
-    "label": "Deskew PDF",
-    "summary": "Straighten tilted scanned pages.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "deskew-pdf",
+    "label": "Deskew PDF",
     "maxFiles": 1,
-    "settings": []
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Straighten tilted scanned pages."
   },
   {
-    "action": "word-to-pdf",
-    "label": "Word to PDF",
-    "summary": "Convert a Word document (.doc or .docx) to PDF.",
     "accepts": [
       "word"
     ],
-    "minFiles": 1,
+    "action": "word-to-pdf",
+    "label": "Word to PDF",
     "maxFiles": 1,
-    "settings": []
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Convert a Word document (.doc or .docx) to PDF."
   },
   {
-    "action": "repair-pdf",
-    "label": "Repair PDF",
-    "summary": "Recover a damaged or corrupted PDF.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "repair-pdf",
+    "label": "Repair PDF",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
+        "help": "Only if the PDF is password-protected.",
         "key": "password",
         "label": "PDF password",
-        "type": "password",
         "required": false,
-        "help": "Only if the PDF is password-protected."
+        "type": "password"
       },
       {
+        "default": "eng",
+        "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
         "key": "ocrLanguage",
         "label": "OCR language",
-        "type": "string",
         "required": false,
-        "help": "Tesseract language code, or several joined with + (e.g. eng+fra). Available: eng, spa, fra, deu, por, ita, rus, ukr, tur, ell, ara, hin, chi_sim, chi_tra, jpn, kor.",
-        "default": "eng"
+        "type": "string"
       }
-    ]
+    ],
+    "summary": "Recover a damaged or corrupted PDF."
   },
   {
-    "action": "jpg-to-pdf",
-    "label": "Images to PDF",
-    "summary": "Combine images into one PDF, one image per page.",
     "accepts": [
       "image"
     ],
-    "minFiles": 1,
+    "action": "jpg-to-pdf",
+    "label": "Images to PDF",
     "maxFiles": 10,
+    "minFiles": 1,
     "settings": [
       {
+        "choices": [
+          {
+            "label": "A4",
+            "value": "a4"
+          },
+          {
+            "label": "A3",
+            "value": "a3"
+          },
+          {
+            "label": "A5",
+            "value": "a5"
+          },
+          {
+            "label": "Letter",
+            "value": "letter"
+          },
+          {
+            "label": "Legal",
+            "value": "legal"
+          }
+        ],
+        "default": "a4",
         "key": "pageSize",
         "label": "Page size",
-        "type": "string",
         "required": false,
-        "choices": [
-          {
-            "value": "a4",
-            "label": "A4"
-          },
-          {
-            "value": "a3",
-            "label": "A3"
-          },
-          {
-            "value": "a5",
-            "label": "A5"
-          },
-          {
-            "value": "letter",
-            "label": "Letter"
-          },
-          {
-            "value": "legal",
-            "label": "Legal"
-          }
-        ],
-        "default": "a4"
+        "type": "string"
       },
       {
+        "choices": [
+          {
+            "label": "Portrait",
+            "value": "portrait"
+          },
+          {
+            "label": "Landscape",
+            "value": "landscape"
+          }
+        ],
+        "default": "portrait",
         "key": "orientation",
         "label": "Orientation",
-        "type": "string",
         "required": false,
-        "choices": [
-          {
-            "value": "portrait",
-            "label": "Portrait"
-          },
-          {
-            "value": "landscape",
-            "label": "Landscape"
-          }
-        ],
-        "default": "portrait"
+        "type": "string"
       },
       {
+        "default": "10",
+        "help": "In pixels.",
         "key": "margin",
         "label": "Margin",
-        "type": "integer",
         "required": false,
-        "help": "In pixels.",
-        "default": "10"
+        "type": "integer"
       },
       {
+        "default": "80",
+        "help": "1-100.",
         "key": "quality",
         "label": "JPEG quality",
-        "type": "integer",
         "required": false,
-        "help": "1-100.",
-        "default": "80"
+        "type": "integer"
       }
-    ]
+    ],
+    "summary": "Combine images into one PDF, one image per page."
   },
   {
+    "accepts": [
+      "pdf"
+    ],
     "action": "flatten-pdf",
     "label": "Flatten PDF",
-    "summary": "Bake form fields and annotations into the page so they can't be edited.",
-    "accepts": [
-      "pdf"
-    ],
-    "minFiles": 1,
     "maxFiles": 1,
-    "settings": []
+    "minFiles": 1,
+    "settings": [],
+    "summary": "Bake form fields and annotations into the page so they can't be edited."
   },
   {
-    "action": "remove-annotations",
-    "label": "Remove annotations from PDF",
-    "summary": "Remove highlights, comments, drawings, form fields or links from a PDF.",
     "accepts": [
       "pdf"
     ],
-    "minFiles": 1,
+    "action": "remove-annotations",
+    "label": "Remove annotations from PDF",
     "maxFiles": 1,
+    "minFiles": 1,
     "settings": [
       {
         "key": "removeHighlights",
         "label": "Remove highlights",
-        "type": "boolean",
-        "required": false
+        "required": false,
+        "type": "boolean"
       },
       {
         "key": "removeComments",
         "label": "Remove comments",
-        "type": "boolean",
-        "required": false
+        "required": false,
+        "type": "boolean"
       },
       {
         "key": "removeDrawings",
         "label": "Remove drawings and stamps",
-        "type": "boolean",
-        "required": false
+        "required": false,
+        "type": "boolean"
       },
       {
         "key": "removeFormFields",
         "label": "Remove form fields",
-        "type": "boolean",
-        "required": false
+        "required": false,
+        "type": "boolean"
       },
       {
         "key": "removeLinks",
         "label": "Remove links",
-        "type": "boolean",
-        "required": false
+        "required": false,
+        "type": "boolean"
       }
     ],
-    "settingsHelp": "Leave every option empty to remove all annotations."
+    "settingsHelp": "Leave every option empty to remove all annotations.",
+    "summary": "Remove highlights, comments, drawings, form fields or links from a PDF."
   }
 ];
