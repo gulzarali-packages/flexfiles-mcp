@@ -20,7 +20,7 @@
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
-      "identifier": "@flexfiles/mcp",
+      "identifier": "@flexfilesio/mcp",
       "version": "0.2.0",
       "transport": {
         "type": "stdio"
