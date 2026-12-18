@@ -134,6 +134,15 @@ describe("FlexFiles MCP server", () => {
     expect((await readdir(dir)).filter((name) => name.startsWith("report_compressed"))).toHaveLength(1);
   });
 
+  it("saves another copy when get_conversion is given another save_to", async () => {
+    const first = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
+    const id = (first.structuredContent as { conversionId: string }).conversionId;
+    const copy = await call("get_conversion", { conversion_id: id, save_to: "copies" });
+    expect((copy.structuredContent as { savedFiles: string[] }).savedFiles).toEqual([path.join(dir, "copies", "report_compressed.pdf")]);
+    const again = await call("get_conversion", { conversion_id: id, save_to: "copies" });
+    expect((again.structuredContent as { savedFiles: string[] }).savedFiles).toEqual([path.join(dir, "copies", "report_compressed.pdf")]);
+  });
+
   it("hands back a conversion_id when the job outlasts wait_seconds, then collects it", async () => {
     api.nextStatuses = ["queued", "processing", "processing", "completed"];
     const started = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], wait_seconds: 0 });
