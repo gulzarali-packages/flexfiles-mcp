@@ -92,6 +92,12 @@ describe("document request tools", () => {
     expect(text(result)).toMatch(/^Sent "Year-end accounts" to 2 people; files go to Clients \/ Acme\./);
   });
 
+  it("finds a folder from a path typed without spaces", async () => {
+    const result = await call("create_document_request", { folder: "Clients/Acme", items: ["ID"], recipients: [{ email: "sam@example.com" }], title: "T", send: false });
+    expect(result.isError).toBeFalsy();
+    expect(sent("POST", "/api/v1/document-requests")[0]!.json).toMatchObject({ folderId: "64b000000000000000000002" });
+  });
+
   it("saves a draft from listed documents when asked not to send", async () => {
     const result = await call("create_document_request", {
       folder: "64b000000000000000000001",

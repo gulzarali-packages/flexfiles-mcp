@@ -30,7 +30,21 @@ describe("FlexFilesClient", () => {
 
   it("adds the pricing link to a no-API-access answer", async () => {
     const client = clientWith([{ status: 403, body: envelope(403, "API access isn't included in your plan.") }]);
-    await expect(client.authCheck()).rejects.toThrow(`API access isn't included in your plan. Plans with API access: ${PRICING_URL}`);
+    await expect(client.authCheck()).rejects.toThrow(`API access isn't included in your plan. Compare plans: ${PRICING_URL}`);
+  });
+
+  it("says once to try again on a server error", async () => {
+    const said = await clientWith([{ status: 502, body: envelope(502, "The reminder could not be sent. Try again later.") }]).authCheck().catch((e) => e.message);
+    expect(said).toBe("The reminder could not be sent. Try again later. (HTTP 502)");
+    const bare = await clientWith([{ status: 500, body: "<html>oops</html>" }]).authCheck().catch((e) => e.message);
+    expect(bare).toBe("FlexFiles had a server error. Try again shortly. (HTTP 500)");
+  });
+
+  it("points at FLEXFILES_API_URL when a 404 isn't the API's", async () => {
+    const said = await clientWith([{ status: 404, body: "<html>Not Found</html>" }]).authCheck().catch((e) => e.message);
+    expect(said).toMatch(/Check FLEXFILES_API_URL: it should end in \/api\/v1/);
+    const apiNotFound = await clientWith([{ status: 404, body: envelope(404, "Conversion not found.") }]).getConversion("x").catch((e) => e.message);
+    expect(apiNotFound).toBe("Conversion not found.");
   });
 
   it("waits out a short 429 once on reads, then reports it", async () => {

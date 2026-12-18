@@ -245,18 +245,23 @@ export class FlexFilesClient {
       );
     }
     if (status === 403 && /plan|api access/i.test(apiMessage)) {
-      return new FlexFilesApiError(`${apiMessage} Plans with API access: ${PRICING_URL}`, status);
+      return new FlexFilesApiError(`${apiMessage} Compare plans: ${PRICING_URL}`, status);
     }
     if (status === 429) {
       const wait = retryAfter !== undefined ? ` Try again in ${retryAfter} seconds.` : "";
       return new FlexFilesApiError(`${apiMessage || "FlexFiles rate limit reached."}${wait}`, status, retryAfter);
     }
     if (status >= 500) {
+      const base = apiMessage || "FlexFiles had a server error.";
+      const retry = /try again/i.test(base) ? "" : " Try again shortly.";
+      return new FlexFilesApiError(`${base}${retry} (HTTP ${status})`, status, undefined, envelope?.data);
+    }
+    if (status === 404 && !apiMessage) {
+      // Usually FLEXFILES_API_URL pointing at the website or missing /api/v1.
       return new FlexFilesApiError(
-        `${apiMessage || "FlexFiles had a server error."} (HTTP ${status}). Try again shortly.`,
+        `FlexFiles answered HTTP 404 at ${this.apiHost}. Check FLEXFILES_API_URL: it should end in /api/v1 ` +
+          "(https://api.flexfiles.io/api/v1), or leave it unset.",
         status,
-        undefined,
-        envelope?.data,
       );
     }
     return new FlexFilesApiError(apiMessage || `FlexFiles answered HTTP ${status}.`, status, retryAfter, envelope?.data);
