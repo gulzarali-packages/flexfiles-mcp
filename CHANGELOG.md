@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.1 (unreleased)
+## 0.2.1 (2026-12-18)
 
 Fixes from a deep test of 0.2.0 (local and production, plus real Claude Code runs).
 
