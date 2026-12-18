@@ -70,6 +70,13 @@ describe("FlexFiles MCP server", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it("tells the assistant which folder relative paths are read from", async () => {
+    expect(client.getInstructions()).toContain(`Relative file paths are read from ${dir}.`);
+    const { tools } = await client.listTools();
+    const files = (tools.find((tool) => tool.name === "convert_file")!.inputSchema.properties as Record<string, { description?: string }>).files;
+    expect(files!.description).toContain(dir);
+  });
+
   it("offers the file tools and the document request tools, with the API's actions and hints", async () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual(
