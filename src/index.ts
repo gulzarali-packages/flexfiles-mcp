@@ -2,31 +2,21 @@
 // flexfiles-mcp: the FlexFiles MCP server over stdio, for Claude Code,
 // Claude Desktop, Cursor, VS Code and other local MCP apps.
 //
-// stdout carries the MCP protocol, so everything else goes to stderr.
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+// Nothing is imported until the Node.js version is checked: the server uses
+// Node 20 APIs (fs.openAsBlob), and on older Node its modules fail to load
+// with a SyntaxError that says nothing about the version.
+const MIN_NODE_MAJOR = 20;
+const major = Number(process.versions.node.split(".")[0]);
 
-import { FlexFilesClient } from "./api/client.js";
-import { loadCatalog } from "./catalog.js";
-import { loadConfig, VERSION } from "./config.js";
-import { createServer } from "./server.js";
-
-async function main(): Promise<void> {
-  if (process.argv.includes("--version")) {
-    process.stdout.write(`${VERSION}\n`);
-    return;
-  }
-  const config = loadConfig();
-  const client = new FlexFilesClient(config);
-  const catalog = await loadCatalog(client);
-  const server = createServer({ client, catalog });
-  await server.connect(new StdioServerTransport());
+if (major < MIN_NODE_MAJOR) {
   process.stderr.write(
-    `flexfiles-mcp ${VERSION} ready (${catalog.tools.length} tools from ${catalog.source === "api" ? client.apiHost : "the bundled list"}` +
-      `${config.apiKey ? "" : "; FLEXFILES_API_KEY is not set, so conversions will ask for it"}).\n`,
+    `flexfiles-mcp needs Node.js ${MIN_NODE_MAJOR} or newer; this is Node.js ${process.versions.node}. ` +
+      "Install a current Node.js (https://nodejs.org) and restart your AI app.\n",
   );
-}
-
-main().catch((error: unknown) => {
-  process.stderr.write(`flexfiles-mcp failed to start: ${error instanceof Error ? error.message : String(error)}\n`);
   process.exit(1);
-});
+} else {
+  import("./cli.js").catch((error: unknown) => {
+    process.stderr.write(`flexfiles-mcp failed to start: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  });
+}
