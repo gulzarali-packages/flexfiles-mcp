@@ -124,6 +124,8 @@ export class ConversionRunner {
   // already saved, so asking about the same conversion twice doesn't make
   // a second copy.
   private readonly saveDirs = new Map<string, string>();
+  // Per conversion and folder: asking again doesn't save a second copy, but
+  // asking with another save_to does save one there.
   private readonly savedFiles = new Map<string, string[]>();
 
   constructor(
@@ -254,7 +256,8 @@ export class ConversionRunner {
 
   private async save(outcome: ConversionOutcome, result: ConversionResult, saveDir: string, signal?: AbortSignal): Promise<string[]> {
     const conversionId = outcome.conversionId;
-    const already = this.savedFiles.get(conversionId);
+    const cacheKey = `${conversionId}\u0000${saveDir}`;
+    const already = this.savedFiles.get(cacheKey);
     if (already) {
       const stillThere = await Promise.all(already.map((file) => access(file).then(() => true, () => false)));
       if (stillThere.every(Boolean)) return already;
@@ -266,7 +269,7 @@ export class ConversionRunner {
     const fallback = useZip ? `flexfiles-${conversionId}.zip` : `flexfiles-${conversionId}`;
     const name = this.resultName(safeFileName(useZip ? result.zipFileName : result.resultFileName, fallback), outcome);
     const saved = [await downloadToDirectory(url, saveDir, name, signal, this.fetchImpl)];
-    this.savedFiles.set(conversionId, saved);
+    this.savedFiles.set(cacheKey, saved);
     return saved;
   }
 
