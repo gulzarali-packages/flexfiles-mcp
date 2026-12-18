@@ -61,6 +61,7 @@ describe("FlexFiles MCP server", () => {
     api.toolsAvailable = true;
     api.resultFileName = "report_compressed.pdf";
     api.downloadStatus = 200;
+    api.inputName = "report.pdf";
     client = await connect();
   });
 
@@ -122,6 +123,17 @@ describe("FlexFiles MCP server", () => {
     const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"] });
     expect(result.structuredContent).toMatchObject({ savedFiles: [path.join(dir, "report - Compress PDF.pdf")] });
     expect(await readFile(path.join(dir, "report.pdf"))).toEqual(PDF_BYTES);
+  });
+
+  it("names a result after the tool when only jpg/jpeg differs from the input", async () => {
+    api.resultFileName = "photo.jpeg";
+    const result = await call("convert_file", { action: "remove-background", files: ["photo.png"], save_to: "out" });
+    expect(result.isError).toBeFalsy();
+    // photo.png -> photo.jpeg is a new name; a .jpg input would read as the original.
+    await writeFile(path.join(dir, "photo.jpg"), await readFile(path.join(dir, "photo.png")));
+    api.inputName = "photo.jpg";
+    const again = await call("convert_file", { action: "remove-background", files: ["photo.jpg"], save_to: "out" });
+    expect(path.basename((again.structuredContent as { savedFiles: string[] }).savedFiles[0]!)).toMatch(/^photo - .+\.jpeg$/);
   });
 
   it("asking about a finished conversion again doesn't save a second copy", async () => {
