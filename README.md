@@ -74,14 +74,16 @@ environment variable.
 | `get_account` | Shows which FlexFiles account and plan the key uses. |
 | `list_document_requests` | Lists document requests (files asked of clients and others) and how many people are done. |
 | `get_document_request` | Shows who has sent what on one request: missing, waiting for review or overdue items. |
-| `create_document_request` | Emails people a private upload link asking for documents, from a template or a list; or saves a draft. |
+| `create_document_request` | Asks people for documents through a private upload link, from a template or a list. Saves a draft unless `send` is true, which emails them. |
 | `send_document_request_reminder` | Reminds one person, or everyone who still owes something (once a day per person). |
 | `list_request_templates` | Lists saved request templates and what each asks for. |
 | `find_contact` | Finds saved contacts by name, email, organization or reference. |
 
 The document request tools need a key with document request access (Account > API Keys > Edit
-access) on a plan with document requests. The two that email people are marked as reaching
-outside the app, so your AI app asks before using them.
+access) on a plan with document requests. The two that can email people are marked as reaching
+outside the app, so your AI app asks before using them. `create_document_request` saves a draft
+unless the assistant passes `send: true`, which it should do only after you confirm the recipients
+and wording; review and send drafts in FlexFiles under Workspace > Requests.
 
 Example requests:
 
@@ -95,6 +97,16 @@ Example requests:
 
 ## Files and safety
 
+- **Only allowed folders are used.** Local files are read, and results saved, only inside:
+  1. the folders your AI app shares with the server (MCP roots, e.g. the open project or workspace),
+     plus any in `FLEXFILES_ALLOWED_DIRS`, when the app shares roots;
+  2. otherwise the folders in `FLEXFILES_ALLOWED_DIRS`, when it's set;
+  3. otherwise the server's working folder (unless that's `/`), `~/Documents`, `~/Downloads` and
+     `~/Desktop`.
+
+  A path elsewhere, or a symlink leading elsewhere, is refused before anything is read or
+  uploaded, so a document asking the assistant to upload `~/Private/tax-return.pdf` or save into
+  another folder gets nowhere. To use other folders, list them in `FLEXFILES_ALLOWED_DIRS`.
 - **Results are saved next to the first input file**, or in the folder you name. Nothing is
   overwritten: when FlexFiles names the result like the original, it's saved as
   `report - Compress PDF.pdf`, and clashes get ` (1)`, ` (2)`. Your originals are never changed.
@@ -115,6 +127,7 @@ Example requests:
 | --- | --- |
 | `FLEXFILES_API_KEY` | Your FlexFiles API key (required for conversions). |
 | `FLEXFILES_API_URL` | API address; defaults to `https://api.flexfiles.io/api/v1`. |
+| `FLEXFILES_ALLOWED_DIRS` | Folders the server may read files from and save results to, separated like `PATH` (`:` on macOS and Linux, `;` on Windows), e.g. `~/Documents:~/Work`. Added to your app's roots; without roots it replaces the default (working folder, Documents, Downloads, Desktop). |
 
 Long conversions: `convert_file` waits up to `wait_seconds` (50 by default), sending progress
 updates to apps that show them. A job still running after that comes back with a `conversion_id`;
@@ -130,9 +143,12 @@ to count usage per integration.
 - **"API access is no longer available on your current plan"**: API keys need Pro or Business.
 - **"… isn't a PDF, image, Word or HTML file"**: the file isn't a kind FlexFiles reads, or isn't
   what its name says.
+- **"… is outside the folders FlexFiles may use"**: the file or `save_to` isn't in an allowed folder
+  (see Files and safety). Move the file, or add its folder to `FLEXFILES_ALLOWED_DIRS` in the
+  server's `env` and restart the app.
 - **Results land in an odd folder**: some desktop apps start servers in `/`; pass `save_to`, or
   use absolute paths. Results of links go to the server's working folder, or to `~/Downloads` when
-  that's `/`.
+  that's `/` (or to the first allowed folder when neither is allowed).
 
 ## Development
 

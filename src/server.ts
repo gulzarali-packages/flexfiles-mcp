@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { RootsListChangedNotificationSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { FlexFilesApiError, type FlexFilesClient } from "./api/client.js";
@@ -16,6 +16,15 @@ import {
   type PollTiming,
   type RunOptions,
 } from "./conversion.js";
+import {
+  ALLOWED_DIRS_ENV,
+  allowedDirectories,
+  configuredAllowedDirs,
+  parseAllowedDirs,
+  rootsToDirs,
+  type AllowedDirectories,
+  type AllowedDirsProvider,
+} from "./files/access.js";
 import { InputFileError } from "./files/local.js";
 import { RequestInputError, describeRequestDetail, requestLine, resolveFolder, resolveTemplate } from "./requests.js";
 
@@ -23,9 +32,10 @@ export const SERVER_NAME = "flexfiles";
 
 const INSTRUCTIONS = `FlexFiles converts, compresses, merges, splits, OCRs and edits PDFs and images.
 Use convert_file with the files' local paths (or https links). Results are saved next to the first input file unless save_to names a folder, and the saved paths are returned.
+Local files and save_to must be inside the folders the app shares with this server (its roots), else the folders in ${ALLOWED_DIRS_ENV}, else the working folder, Documents, Downloads and Desktop; paths elsewhere are refused.
 Each tool's settings (passwords, page ranges, formats) go in options; call list_tools with an action to see them.
 Long jobs return a conversion_id: call get_conversion later to collect the result.
-Document requests ask people (clients, candidates) for files through a private upload link: list_document_requests and get_document_request show who has sent what; create_document_request and send_document_request_reminder email those people, so confirm the recipients and wording with the user first. They need a key with document request access.
+Document requests ask people (clients, candidates) for files through a private upload link: list_document_requests and get_document_request show who has sent what; create_document_request saves a draft unless send is true, and send_document_request_reminder emails people, so confirm the recipients and wording with the user first. They need a key with document request access.
 Needs a FlexFiles API key (Pro or Business plan) in FLEXFILES_API_KEY.`;
 
 const conversionOutputShape = {
@@ -170,9 +180,47 @@ export interface CreateServerOptions {
   cwd?: string;
   fetchImpl?: typeof fetch;
   pollTiming?: PollTiming;
+  /** Where FLEXFILES_ALLOWED_DIRS is read from (default process.env). */
+  env?: NodeJS.ProcessEnv;
 }
 
-export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: CreateServerOptions): McpServer {
+const ROOTS_TIMEOUT_MS = 10_000;
+
+/**
+ * The folders files may be read from and saved to: the app's roots (asked
+ * for once, again after it says they changed) plus FLEXFILES_ALLOWED_DIRS;
+ * without roots, FLEXFILES_ALLOWED_DIRS or the default folders.
+ */
+function allowedDirsProvider(server: McpServer, cwd: string, env: NodeJS.ProcessEnv): AllowedDirsProvider {
+  const extra = parseAllowedDirs(env[ALLOWED_DIRS_ENV], cwd) ?? [];
+  let fromRoots: Promise<AllowedDirectories | undefined> | undefined;
+  server.server.setNotificationHandler(RootsListChangedNotificationSchema, () => {
+    fromRoots = undefined;
+  });
+
+  const loadRoots = async (): Promise<AllowedDirectories | undefined> => {
+    if (!server.server.getClientCapabilities()?.roots) return undefined;
+    const { roots } = await server.server.listRoots(undefined, { timeout: ROOTS_TIMEOUT_MS });
+    const dirs = rootsToDirs(roots);
+    return dirs.length ? allowedDirectories("roots", [...dirs, ...extra]) : undefined;
+  };
+
+  return async () => {
+    fromRoots ??= loadRoots();
+    try {
+      const roots = await fromRoots;
+      if (roots) return roots;
+    } catch (error) {
+      // Asked again next time; meanwhile the same folders as an app
+      // without roots.
+      fromRoots = undefined;
+      process.stderr.write(`flexfiles-mcp: couldn't list the app's roots (${error instanceof Error ? error.message : String(error)}).\n`);
+    }
+    return configuredAllowedDirs(env, cwd);
+  };
+}
+
+export function createServer({ client, catalog, cwd, fetchImpl, pollTiming, env = process.env }: CreateServerOptions): McpServer {
   // Apps rarely say where they started the server; without this, assistants
   // went looking for files with shell commands before using a plain name.
   const workingFolder = cwd ?? process.cwd();
@@ -180,7 +228,8 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
     { name: SERVER_NAME, version: VERSION },
     { instructions: `${INSTRUCTIONS}\nRelative file paths are read from ${workingFolder}.` },
   );
-  const runner = new ConversionRunner(client, catalog, cwd, fetchImpl, pollTiming);
+  const allowedDirs = allowedDirsProvider(server, workingFolder, env);
+  const runner = new ConversionRunner(client, catalog, workingFolder, fetchImpl, pollTiming, allowedDirs);
   const actions = catalog.tools.map((tool) => tool.action) as [string, ...string[]];
 
   server.registerTool(
@@ -390,8 +439,9 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
     {
       title: "Create document request",
       description:
-        "Ask people for documents: each recipient gets an email with a private upload link (unless send is false, which saves a draft). " +
-        "Use a template, or list the documents to ask for. Confirm recipients and wording with the user before sending.",
+        "Ask people for documents through a private upload link. By default this saves a draft that emails no one; " +
+        "set send to true to email each recipient now, only after the user has confirmed the recipients and wording. " +
+        "Use a template, or list the documents to ask for.",
       inputSchema: {
         folder: z.string().min(1).describe('Where their files are saved: a folder id, path ("Clients / Acme") or name'),
         template: z.string().optional().describe("A template id or name (see list_request_templates)"),
@@ -409,7 +459,10 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         title: z.string().optional().describe("Shown to recipients; required without a template, else defaults to the template's"),
         message: z.string().optional(),
         due_at: z.string().optional().describe("ISO date or date-time"),
-        send: z.boolean().optional().describe("Email the recipients now (default true); false saves a draft"),
+        send: z
+          .boolean()
+          .optional()
+          .describe("true emails the recipients now (only once the user has confirmed); default false saves a draft"),
         save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
       },
       outputSchema: requestDetailShape,
@@ -437,7 +490,9 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
             items: items.length ? items.map((label) => ({ type: "file" as const, label, required: true })) : undefined,
             recipients,
             dueAt: args.due_at?.trim() || undefined,
-            send: args.send ?? true,
+            // A draft unless sending was asked for: a prompt can't email
+            // 50 people in the user's name by leaving send out.
+            send: args.send ?? false,
             source: "mcp",
           },
           extra.signal,
@@ -445,7 +500,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         const sent = detail.request.status === "sent";
         const head = sent
           ? `Sent "${detail.request.title}" to ${detail.recipients.length} ${detail.recipients.length === 1 ? "person" : "people"}; files go to ${folder.path}.`
-          : `Saved "${detail.request.title}" as a draft (not sent).`;
+          : `Saved "${detail.request.title}" as a draft (not sent). The user can review and send it in FlexFiles (Workspace > Requests).`;
         return {
           content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
           structuredContent: fitToShape(requestDetailShape, detail),

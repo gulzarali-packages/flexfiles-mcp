@@ -1,10 +1,11 @@
 import { createWriteStream } from "node:fs";
-import { access, constants, mkdir, rm, stat } from "node:fs/promises";
+import { access, constants, mkdir, realpath, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { withTimeout } from "../util.js";
+import { assertAllowedPath, realPathForCreate, type AllowedDirectories } from "./access.js";
 import { InputFileError, resolveLocalPath } from "./local.js";
 
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
@@ -30,12 +31,15 @@ function candidateName(name: string, attempt: number): string {
 }
 
 /**
- * Makes sure `value` is a folder results can be written to, creating it if
- * needed. Called before anything is uploaded, so a bad save_to costs no
- * conversion.
+ * Makes sure `value` is a folder inside an allowed folder that results can be
+ * written to, creating it if needed. Called before anything is uploaded, so a
+ * bad save_to costs no conversion.
  */
-export async function prepareDirectory(value: string, cwd: string): Promise<string> {
+export async function prepareDirectory(value: string, cwd: string, allowed: AllowedDirectories): Promise<string> {
   const directory = resolveLocalPath(value, cwd);
+  assertAllowedPath("save_to", directory, allowed);
+  // Through a symlinked parent, the folder would really be created elsewhere.
+  assertAllowedPath("save_to", await realPathForCreate(directory), allowed);
   const existing = await stat(directory).catch(() => undefined);
   if (existing && !existing.isDirectory()) {
     throw new InputFileError(`save_to is a file, not a folder: ${directory}`);
@@ -50,6 +54,7 @@ export async function prepareDirectory(value: string, cwd: string): Promise<stri
   } catch {
     throw new InputFileError(`Can't write to the folder ${directory}. Choose another save_to.`);
   }
+  assertAllowedPath("save_to", await realpath(directory), allowed);
   return directory;
 }
 

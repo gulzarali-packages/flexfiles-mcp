@@ -79,6 +79,7 @@ describe("document request tools", () => {
       template: "year-end accounts",
       recipients: [{ name: "Sam Lee", email: "sam@example.com" }, { contact_id: "c1" }],
       due_at: "2027-01-31",
+      send: true,
     });
     expect(result.isError).toBeFalsy();
     expect(sent("POST", "/api/v1/document-requests")[0]!.json).toEqual({
@@ -90,6 +91,20 @@ describe("document request tools", () => {
       source: "mcp",
     });
     expect(text(result)).toMatch(/^Sent "Year-end accounts" to 2 people; files go to Clients \/ Acme\./);
+  });
+
+  it("saves a draft, emailing no one, unless send is true", async () => {
+    const result = await call("create_document_request", {
+      folder: "clients / acme",
+      template: "year-end accounts",
+      recipients: [{ email: "sam@example.com" }],
+    });
+    expect(result.isError).toBeFalsy();
+    expect(sent("POST", "/api/v1/document-requests")[0]!.json).toMatchObject({ send: false });
+    expect(text(result)).toMatch(/as a draft \(not sent\)\. The user can review and send it in FlexFiles/);
+    const { tools } = await client.listTools();
+    const create = tools.find((tool) => tool.name === "create_document_request")!;
+    expect(create.description).toMatch(/By default this saves a draft that emails no one/);
   });
 
   it("finds a folder from a path typed without spaces", async () => {

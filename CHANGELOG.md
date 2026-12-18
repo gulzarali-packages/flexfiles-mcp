@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+Security fixes (FlexFiles security audit, 2026-12-18, V-67). Both change behaviour:
+
+- **Local files and `save_to` are limited to allowed folders**: the folders the app shares with the
+  server (MCP roots) plus `FLEXFILES_ALLOWED_DIRS`; without roots, `FLEXFILES_ALLOWED_DIRS`; without
+  either, the working folder (unless it's `/`), `~/Documents`, `~/Downloads` and `~/Desktop`. Paths
+  elsewhere, and symlinks leading elsewhere, are refused before anything is read or uploaded, and
+  `save_to` never creates folders outside. The roots are asked for again when the app says they
+  changed. A prompt-injected assistant could otherwise upload any readable document to the account
+  (and pass on its result link) or write results into any folder.
+- **`create_document_request` saves a draft by default**; it emails recipients only with
+  `send: true`, which the tool description reserves for after the user confirms. Before, leaving
+  `send` out emailed up to 50 people.
+- New setting `FLEXFILES_ALLOWED_DIRS` (README, `server.json`).
+
 ## 0.2.1 (2026-12-18)
 
 Fixes from a deep test of 0.2.0 (local and production, plus real Claude Code runs).

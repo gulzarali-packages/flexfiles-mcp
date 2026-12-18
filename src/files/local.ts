@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { FileKind, ToolInfo } from "../api/types.js";
+import { assertAllowedPath, type AllowedDirectories } from "./access.js";
 import { detectFileKind, HEAD_BYTES, KIND_NOUNS } from "./kinds.js";
 
 // No FlexFiles plan accepts a bigger file, so don't start an upload the API
@@ -49,10 +50,16 @@ function acceptedNouns(accepts: FileKind[]): string {
 
 /**
  * Checks one file argument: an https link is passed to FlexFiles as is; a
- * local path must be a regular file (symlinks resolved), at most 5 GB, and of
- * a kind the tool reads.
+ * local path must be inside an allowed folder (before and after symlinks are
+ * resolved), a regular file, at most 5 GB, and of a kind the tool reads.
  */
-export async function inspectInput(value: string, accepts: FileKind[], cwd: string, label = "File"): Promise<InputFile> {
+export async function inspectInput(
+  value: string,
+  accepts: FileKind[],
+  cwd: string,
+  allowed: AllowedDirectories,
+  label = "File",
+): Promise<InputFile> {
   const input = value.trim();
   if (!input) throw new InputFileError(`${label} is empty.`);
   if (/^https:\/\//i.test(input)) {
@@ -69,12 +76,16 @@ export async function inspectInput(value: string, accepts: FileKind[], cwd: stri
   }
 
   const requested = resolveLocalPath(input, cwd);
+  // Checked before touching the file, so paths outside can't even be probed.
+  assertAllowedPath(label, requested, allowed);
   let resolved: string;
   try {
     resolved = await realpath(requested);
   } catch {
     throw new InputFileError(`${label} not found: ${requested}`);
   }
+  // A symlink inside an allowed folder may point anywhere.
+  assertAllowedPath(label, resolved, allowed);
   const info = await stat(resolved);
   if (!info.isFile()) {
     throw new InputFileError(`${label} is not a file: ${requested}. Name each file separately; folders aren't sent.`);
@@ -97,7 +108,12 @@ export async function inspectInput(value: string, accepts: FileKind[], cwd: stri
   return { type: "local", input, path: resolved, name, size: info.size, kind };
 }
 
-export async function inspectInputs(values: string[], tool: ToolInfo, cwd: string): Promise<InputFile[]> {
+export async function inspectInputs(
+  values: string[],
+  tool: ToolInfo,
+  cwd: string,
+  allowed: AllowedDirectories,
+): Promise<InputFile[]> {
   if (values.length < tool.minFiles || values.length > tool.maxFiles) {
     const expected =
       tool.minFiles === tool.maxFiles ? `exactly ${tool.minFiles}` : `${tool.minFiles} to ${tool.maxFiles}`;
@@ -107,7 +123,7 @@ export async function inspectInputs(values: string[], tool: ToolInfo, cwd: strin
   }
   const files: InputFile[] = [];
   for (const [index, value] of values.entries()) {
-    files.push(await inspectInput(value, tool.accepts, cwd, values.length > 1 ? `File ${index + 1}` : "File"));
+    files.push(await inspectInput(value, tool.accepts, cwd, allowed, values.length > 1 ? `File ${index + 1}` : "File"));
   }
   const kinds = new Set(files.map((file) => file.type));
   if (kinds.size > 1) {
