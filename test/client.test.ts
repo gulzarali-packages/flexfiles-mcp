@@ -57,6 +57,15 @@ describe("FlexFilesClient", () => {
     expect(error.message).toBe("Too many requests. Try again in 0 seconds.");
   });
 
+  it("doesn't add the limiter's wait to a 429 that isn't rate limiting", async () => {
+    const rule = { status: 429, body: envelope(429, "You already sent a reminder in the last 24 hours"), headers: { "Retry-After": "54" } };
+    const said = await clientWith([rule]).remindDocumentRequest("r1", "p1").catch((e) => e.message);
+    expect(said).toBe("You already sent a reminder in the last 24 hours.");
+    const limited = { status: 429, body: envelope(429, "Too many requests. Please wait before retrying."), headers: { "Retry-After": "43" } };
+    const wait = await clientWith([limited]).remindDocumentRequest("r1", undefined).catch((e) => e.message);
+    expect(wait).toBe("Too many requests. Please wait before retrying. Try again in 43 seconds.");
+  });
+
   it("doesn't resend an upload after a 429", async () => {
     const seen: RequestInit[] = [];
     const client = clientWith([{ status: 429, body: envelope(429, "Slow down."), headers: { "Retry-After": "0" } }], seen);
