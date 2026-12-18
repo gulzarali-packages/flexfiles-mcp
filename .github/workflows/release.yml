@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v0.2.0 (matching package.json and server.json) to publish
-# @flexfilesio/mcp to npm with provenance and list it in the MCP Registry.
+# @flexfiles-hq/mcp to npm with provenance and list it in the MCP Registry.
 # npm: trusted publishing (OIDC) once it is set up for the package on
 # npmjs.com, otherwise the NPM_TOKEN secret. A version already on npm is
 # skipped, so a first release published by hand still gets listed.
@@ -26,7 +26,7 @@ jobs:
       contents: read
       id-token: write # npm provenance + trusted publishing, MCP Registry login
     env:
-      PACKAGE: "@flexfilesio/mcp"
+      PACKAGE: "@flexfiles-hq/mcp"
       MCP_PUBLISHER_VERSION: v1.8.1
     steps:
       - uses: actions/checkout@v5

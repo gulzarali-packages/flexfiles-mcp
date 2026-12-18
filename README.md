@@ -22,7 +22,7 @@ Replace `ff_your_key` with your key in the snippets below.
 **Claude Code**
 
 ```bash
-claude mcp add flexfiles --env FLEXFILES_API_KEY=ff_your_key -- npx -y @flexfilesio/mcp
+claude mcp add flexfiles --env FLEXFILES_API_KEY=ff_your_key -- npx -y @flexfiles-hq/mcp
 ```
 
 **Claude Desktop**: Settings → Developer → Edit Config, then add to `claude_desktop_config.json`:
@@ -32,7 +32,7 @@ claude mcp add flexfiles --env FLEXFILES_API_KEY=ff_your_key -- npx -y @flexfile
   "mcpServers": {
     "flexfiles": {
       "command": "npx",
-      "args": ["-y", "@flexfilesio/mcp"],
+      "args": ["-y", "@flexfiles-hq/mcp"],
       "env": { "FLEXFILES_API_KEY": "ff_your_key" }
     }
   }
@@ -53,14 +53,14 @@ claude mcp add flexfiles --env FLEXFILES_API_KEY=ff_your_key -- npx -y @flexfile
     "flexfiles": {
       "type": "stdio",
       "command": "npx",
-      "args": ["-y", "@flexfilesio/mcp"],
+      "args": ["-y", "@flexfiles-hq/mcp"],
       "env": { "FLEXFILES_API_KEY": "${input:flexfiles-key}" }
     }
   }
 }
 ```
 
-Other apps that run local MCP servers take the same command (`npx -y @flexfilesio/mcp`) and
+Other apps that run local MCP servers take the same command (`npx -y @flexfiles-hq/mcp`) and
 environment variable.
 
 ## Tools
