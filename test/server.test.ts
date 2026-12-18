@@ -1,10 +1,11 @@
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { ListRootsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FlexFilesClient } from "../src/api/client.js";
@@ -28,13 +29,17 @@ describe("FlexFiles MCP server", () => {
     await api.stop();
   });
 
-  async function connect(env: Record<string, string | undefined> = {}): Promise<Client> {
+  async function connect(
+    env: Record<string, string | undefined> = {},
+    roots?: () => { uri: string; name?: string }[],
+  ): Promise<Client> {
     const config = loadConfig({ FLEXFILES_API_URL: api.apiUrl, FLEXFILES_API_KEY: api.apiKey, ...env });
     const apiClient = new FlexFilesClient(config);
-    const server = createServer({ client: apiClient, catalog: await loadCatalog(apiClient), cwd: dir, pollTiming: FAST });
+    const server = createServer({ client: apiClient, catalog: await loadCatalog(apiClient), cwd: dir, pollTiming: FAST, env: { ...env } });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await server.connect(serverTransport);
-    const mcpClient = new Client({ name: "test", version: "1.0.0" });
+    const mcpClient = new Client({ name: "test", version: "1.0.0" }, roots ? { capabilities: { roots: { listChanged: true } } } : {});
+    if (roots) mcpClient.setRequestHandler(ListRootsRequestSchema, () => ({ roots: roots() }));
     await mcpClient.connect(clientTransport);
     // Like real apps: once the client has listed the tools, the SDK checks
     // every structuredContent against the tool's output schema.
@@ -215,6 +220,81 @@ describe("FlexFiles MCP server", () => {
       expect(text(readOnly)).toMatch(/Can't write to the folder/);
     }
     expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(0);
+  });
+
+  describe("allowed folders", () => {
+    let elsewhere: string;
+
+    beforeEach(async () => {
+      elsewhere = await realpath(await mkdtemp(path.join(tmpdir(), "flexfiles-mcp-elsewhere-")));
+      await writeFile(path.join(elsewhere, "private.pdf"), PDF_BYTES);
+    });
+
+    afterEach(async () => {
+      await rm(elsewhere, { recursive: true, force: true });
+    });
+
+    const posts = () => api.requests.filter((request) => request.method === "POST");
+
+    it("refuses files and save_to outside the working folder and document folders, before uploading", async () => {
+      const read = await call("convert_file", { action: "compress-pdf", files: [path.join(elsewhere, "private.pdf")] });
+      expect(read.isError).toBe(true);
+      expect(text(read)).toMatch(/File is outside the folders FlexFiles may use: .*private\.pdf\. Allowed: the working folder, Documents, Downloads and Desktop .*FLEXFILES_ALLOWED_DIRS/);
+      const write = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], save_to: path.join(elsewhere, "out") });
+      expect(write.isError).toBe(true);
+      expect(text(write)).toMatch(/save_to is outside the folders/);
+      const background = await call("convert_file", {
+        action: "remove-background",
+        files: ["photo.png"],
+        background_image: path.join(elsewhere, "private.pdf"),
+      });
+      expect(text(background)).toMatch(/Background image is outside the folders/);
+      expect(posts()).toHaveLength(0);
+      expect(await readdir(elsewhere)).toEqual(["private.pdf"]);
+    });
+
+    it("uses the folders in FLEXFILES_ALLOWED_DIRS instead, when set", async () => {
+      const configured = await connect({ FLEXFILES_ALLOWED_DIRS: elsewhere });
+      try {
+        const call2 = async (args: Record<string, unknown>) =>
+          (await configured.callTool({ name: "convert_file", arguments: args })) as CallToolResult;
+        const ok = await call2({ action: "compress-pdf", files: [path.join(elsewhere, "private.pdf")] });
+        expect(ok.structuredContent).toMatchObject({ savedFiles: [path.join(elsewhere, "report_compressed.pdf")] });
+        const refused = await call2({ action: "compress-pdf", files: ["report.pdf"] });
+        expect(text(refused)).toMatch(/outside the folders FlexFiles may use: .*Allowed: the folders in FLEXFILES_ALLOWED_DIRS/);
+      } finally {
+        await configured.close();
+      }
+    });
+
+    it("follows the app's roots, plus FLEXFILES_ALLOWED_DIRS, and notices when they change", async () => {
+      const project = path.join(dir, "project");
+      await mkdir(project);
+      await writeFile(path.join(project, "plan.pdf"), PDF_BYTES);
+      let roots = [{ uri: pathToFileURL(project).href, name: "project" }];
+      const withRoots = await connect({ FLEXFILES_ALLOWED_DIRS: elsewhere }, () => roots);
+      const run = async (args: Record<string, unknown>) =>
+        (await withRoots.callTool({ name: "convert_file", arguments: args })) as CallToolResult;
+      try {
+        const inRoot = await run({ action: "compress-pdf", files: ["project/plan.pdf"] });
+        expect(inRoot.structuredContent).toMatchObject({ savedFiles: [path.join(project, "report_compressed.pdf")] });
+        expect((await run({ action: "compress-pdf", files: [path.join(elsewhere, "private.pdf")] })).isError).toBeFalsy();
+
+        const outsideRoot = await run({ action: "compress-pdf", files: ["report.pdf"] });
+        expect(text(outsideRoot)).toMatch(/Allowed: the folders your app shares with this server \(.*project/);
+
+        // Results of a link go to a root when the working folder isn't one.
+        const link = await run({ action: "compress-pdf", files: ["https://example.com/big.pdf"] });
+        expect((link.structuredContent as { savedFiles: string[] }).savedFiles[0]).toMatch(new RegExp(`^${project.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}`));
+
+        roots = [{ uri: pathToFileURL(dir).href, name: "all" }];
+        await withRoots.sendRootsListChanged();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        expect((await run({ action: "compress-pdf", files: ["report.pdf"] })).isError).toBeFalsy();
+      } finally {
+        await withRoots.close();
+      }
+    });
   });
 
   it("keeps the links when a finished result can't be saved", async () => {

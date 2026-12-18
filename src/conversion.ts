@@ -6,6 +6,13 @@ import path from "node:path";
 import type { FlexFilesClient } from "./api/client.js";
 import { TERMINAL_STATUSES, type Conversion, type ConversionResult, type ToolInfo, type ToolSetting } from "./api/types.js";
 import type { Catalog } from "./catalog.js";
+import {
+  assertAllowedPath,
+  configuredAllowedDirs,
+  isAllowedPath,
+  type AllowedDirectories,
+  type AllowedDirsProvider,
+} from "./files/access.js";
 import { InputFileError, inspectInput, inspectInputs, type InputFile } from "./files/local.js";
 import { downloadToDirectory, prepareDirectory, safeFileName } from "./files/save.js";
 import { sleep } from "./util.js";
@@ -140,14 +147,18 @@ export class ConversionRunner {
     private readonly cwd: string = process.cwd(),
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly timing: PollTiming = DEFAULT_POLL_TIMING,
+    // Where local files may be read and results saved (files/access.ts).
+    private readonly allowedDirs: AllowedDirsProvider = () => configuredAllowedDirs(process.env, cwd),
   ) {}
 
   /** Where results go when the assistant names no folder. */
-  defaultSaveDir(files: InputFile[]): string {
+  defaultSaveDir(files: InputFile[], allowed: AllowedDirectories): string {
     const local = files.find((file) => file.type === "local");
     if (local?.type === "local") return path.dirname(local.path);
     // Desktop apps often start servers with / as the working directory.
-    return this.cwd === path.parse(this.cwd).root ? path.join(homedir(), "Downloads") : this.cwd;
+    const fallback = this.cwd === path.parse(this.cwd).root ? path.join(homedir(), "Downloads") : this.cwd;
+    // Results of links stay inside the allowed folders too.
+    return isAllowedPath(fallback, allowed) ? fallback : allowed.dirs[0] ?? fallback;
   }
 
   async convert(
@@ -167,14 +178,15 @@ export class ConversionRunner {
       throw new InputFileError(`Unknown action "${args.action}". Call list_tools to see the available actions.`);
     }
     const fields = settingsToFormFields(tool, args.options);
-    const files = await inspectInputs(args.files, tool, this.cwd);
+    const allowed = await this.allowedDirs();
+    const files = await inspectInputs(args.files, tool, this.cwd, allowed);
 
     let background: InputFile | undefined;
     if (args.backgroundImage) {
       if (!tool.extraFiles?.some((extra) => extra.key === "backgroundImage")) {
         throw new InputFileError(`${tool.action} doesn't take a background image.`);
       }
-      background = await inspectInput(args.backgroundImage, ["image"], this.cwd, "Background image");
+      background = await inspectInput(args.backgroundImage, ["image"], this.cwd, allowed, "Background image");
       if (background.type !== "local") {
         throw new InputFileError("background_image must be a local image file, not a link.");
       }
@@ -189,7 +201,8 @@ export class ConversionRunner {
 
     // Only checked (and created) when the result will be saved here.
     const download = args.download ?? true;
-    const saveDir = args.saveTo && download ? await prepareDirectory(args.saveTo, this.cwd) : this.defaultSaveDir(files);
+    const saveDir =
+      args.saveTo && download ? await prepareDirectory(args.saveTo, this.cwd, allowed) : this.defaultSaveDir(files, allowed);
     const inputNames = files.map((file) => (file.type === "local" ? file.name : file.url));
 
     const created = await this.client.createConversion(form, run.signal);
@@ -209,9 +222,10 @@ export class ConversionRunner {
     const conversion = await this.client.getConversion(args.conversionId, run.signal);
     const latest = await this.waitFor(conversion, Math.min(Math.max(args.waitSeconds ?? 0, 0), MAX_WAIT_SECONDS), run);
     const download = args.download ?? true;
+    const allowed = await this.allowedDirs();
     const saveDir = args.saveTo && download
-      ? await prepareDirectory(args.saveTo, this.cwd)
-      : this.saveDirs.get(args.conversionId) ?? this.defaultSaveDir([]);
+      ? await prepareDirectory(args.saveTo, this.cwd, allowed)
+      : this.saveDirs.get(args.conversionId) ?? this.defaultSaveDir([], allowed);
     return this.finish(latest, [], { download, saveDir }, run);
   }
 
@@ -278,6 +292,9 @@ export class ConversionRunner {
   }
 
   private async save(outcome: ConversionOutcome, result: ConversionResult, saveDir: string, signal?: AbortSignal): Promise<string[]> {
+    // The allowed folders may have changed (the app's roots) since the
+    // conversion started.
+    assertAllowedPath("The result folder", saveDir, await this.allowedDirs());
     const conversionId = outcome.conversionId;
     const cacheKey = `${conversionId}\u0000${saveDir}`;
     const already = this.savedFiles.get(cacheKey);

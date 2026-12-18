@@ -17,13 +17,13 @@
     "url": "https://github.com/gulzarali-packages/flexfiles-mcp",
     "source": "github"
   },
-  "version": "0.2.2",
+  "version": "0.3.0",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@flexfiles-hq/mcp",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "transport": {
         "type": "stdio"
       },
@@ -38,6 +38,12 @@
         {
           "name": "FLEXFILES_API_URL",
           "description": "API address; leave unset for https://api.flexfiles.io/api/v1",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "FLEXFILES_ALLOWED_DIRS",
+          "description": "Folders the server may read files from and save results to (PATH-style list)",
           "isRequired": false,
           "format": "string"
         }

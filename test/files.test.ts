@@ -1,14 +1,23 @@
-import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import {
+  allowedDirectories,
+  defaultAllowedDirs,
+  isInsideDir,
+  parseAllowedDirs,
+  rootsToDirs,
+  type AllowedDirectories,
+} from "../src/files/access.js";
 import { detectFileKind } from "../src/files/kinds.js";
 import { inspectInput, inspectInputs, InputFileError } from "../src/files/local.js";
-import { downloadToDirectory, safeFileName } from "../src/files/save.js";
+import { downloadToDirectory, prepareDirectory, safeFileName } from "../src/files/save.js";
 import { FALLBACK_TOOLS } from "../src/catalogFallback.js";
 import { PDF_BYTES, PNG_BYTES } from "./fakeApi.js";
 
@@ -44,9 +53,11 @@ describe("detectFileKind", () => {
 
 describe("inspectInput", () => {
   let dir: string;
+  let allowed: AllowedDirectories;
 
   beforeAll(async () => {
     dir = await mkdtemp(path.join(tmpdir(), "flexfiles-mcp-files-"));
+    allowed = await allowedDirectories("env", [dir]);
     await writeFile(path.join(dir, "report.pdf"), PDF_BYTES);
     await writeFile(path.join(dir, "photo.png"), PNG_BYTES);
     await writeFile(path.join(dir, ".env"), "FLEXFILES_API_KEY=ff_secret\n");
@@ -62,39 +73,122 @@ describe("inspectInput", () => {
   });
 
   it("accepts a matching local file, resolving relative paths and symlinks", async () => {
-    const file = await inspectInput("link.pdf", ["pdf"], dir);
+    const file = await inspectInput("link.pdf", ["pdf"], dir, allowed);
     const expected = process.platform === "win32" ? "link.pdf" : "report.pdf";
     expect(file).toMatchObject({ type: "local", name: expected, kind: "pdf", path: await realpath(path.join(dir, expected)) });
   });
 
   it("passes https links through and refuses other schemes", async () => {
-    expect(await inspectInput("https://example.com/a.pdf", ["pdf"], dir)).toEqual({
+    expect(await inspectInput("https://example.com/a.pdf", ["pdf"], dir, allowed)).toEqual({
       type: "url",
       input: "https://example.com/a.pdf",
       url: "https://example.com/a.pdf",
     });
-    await expect(inspectInput("http://example.com/a.pdf", ["pdf"], dir)).rejects.toThrow(/https:\/\//);
-    await expect(inspectInput("ftp://example.com/a.pdf", ["pdf"], dir)).rejects.toThrow(/https:\/\//);
+    await expect(inspectInput("http://example.com/a.pdf", ["pdf"], dir, allowed)).rejects.toThrow(/https:\/\//);
+    await expect(inspectInput("ftp://example.com/a.pdf", ["pdf"], dir, allowed)).rejects.toThrow(/https:\/\//);
   });
 
   it("refuses files that aren't documents, before reading more than their first bytes", async () => {
-    await expect(inspectInput(".env", ["pdf"], dir)).rejects.toThrow(/isn't a PDF, image, Word or HTML file/);
+    await expect(inspectInput(".env", ["pdf"], dir, allowed)).rejects.toThrow(/isn't a PDF, image, Word or HTML file/);
   });
 
   it("refuses the wrong kind for the tool, folders, empty and missing files", async () => {
-    await expect(inspectInput("photo.png", ["pdf"], dir)).rejects.toThrow(/is image, but this tool reads PDF files/);
-    await expect(inspectInput("folder", ["pdf"], dir)).rejects.toThrow(/not a file/);
-    await expect(inspectInput("empty.pdf", ["pdf"], dir)).rejects.toThrow(/empty/);
-    await expect(inspectInput("nope.pdf", ["pdf"], dir)).rejects.toThrow(/not found/);
+    await expect(inspectInput("photo.png", ["pdf"], dir, allowed)).rejects.toThrow(/is image, but this tool reads PDF files/);
+    await expect(inspectInput("folder", ["pdf"], dir, allowed)).rejects.toThrow(/not a file/);
+    await expect(inspectInput("empty.pdf", ["pdf"], dir, allowed)).rejects.toThrow(/empty/);
+    await expect(inspectInput("nope.pdf", ["pdf"], dir, allowed)).rejects.toThrow(/not found/);
   });
 
   it("checks file counts and refuses a mix of files and links", async () => {
-    await expect(inspectInputs(["report.pdf"], tool("merge-pdf"), dir)).rejects.toThrow(/2 to 3 file\(s\), got 1/);
+    await expect(inspectInputs(["report.pdf"], tool("merge-pdf"), dir, allowed)).rejects.toThrow(/2 to 3 file\(s\), got 1/);
     await expect(
-      inspectInputs(["report.pdf", "https://example.com/b.pdf"], tool("merge-pdf"), dir),
+      inspectInputs(["report.pdf", "https://example.com/b.pdf"], tool("merge-pdf"), dir, allowed),
     ).rejects.toThrow(InputFileError);
-    const files = await inspectInputs(["report.pdf", "link.pdf"], tool("merge-pdf"), dir);
+    const files = await inspectInputs(["report.pdf", "link.pdf"], tool("merge-pdf"), dir, allowed);
     expect(files.map((file) => file.type)).toEqual(["local", "local"]);
+  });
+});
+
+describe("allowed folders", () => {
+  let base: string;
+  let inside: string;
+  let outside: string;
+  let allowed: AllowedDirectories;
+  const symlinks = process.platform !== "win32";
+
+  beforeAll(async () => {
+    base = await realpath(await mkdtemp(path.join(tmpdir(), "flexfiles-mcp-access-")));
+    inside = path.join(base, "inside");
+    outside = path.join(base, "outside");
+    await mkdir(inside);
+    await mkdir(outside);
+    await writeFile(path.join(inside, "report.pdf"), PDF_BYTES);
+    await writeFile(path.join(outside, "secret.pdf"), PDF_BYTES);
+    if (symlinks) {
+      await symlink(path.join(outside, "secret.pdf"), path.join(inside, "link.pdf"));
+      await symlink(outside, path.join(inside, "door"));
+    }
+    allowed = await allowedDirectories("env", [inside]);
+  });
+
+  afterAll(async () => {
+    await rm(base, { recursive: true, force: true });
+  });
+
+  it("reads files only inside the allowed folders, naming them in the refusal", async () => {
+    expect(await inspectInput("report.pdf", ["pdf"], inside, allowed)).toMatchObject({ type: "local", name: "report.pdf" });
+    await expect(inspectInput(path.join(outside, "secret.pdf"), ["pdf"], inside, allowed)).rejects.toThrow(
+      new RegExp(`File is outside the folders FlexFiles may use: .*secret\\.pdf\\. Allowed: the folders in FLEXFILES_ALLOWED_DIRS \\(${inside.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\)`),
+    );
+    await expect(inspectInput("../outside/secret.pdf", ["pdf"], inside, allowed)).rejects.toThrow(/outside the folders/);
+    // A path outside isn't even looked at: missing and present files get the same answer.
+    await expect(inspectInput(path.join(outside, "nope.pdf"), ["pdf"], inside, allowed)).rejects.toThrow(/outside the folders/);
+    await expect(inspectInputs([path.join(outside, "secret.pdf"), "report.pdf"], tool("merge-pdf"), inside, allowed)).rejects.toThrow(
+      /File 1 is outside/,
+    );
+  });
+
+  it.skipIf(!symlinks)("refuses a symlink that leads outside", async () => {
+    await expect(inspectInput("link.pdf", ["pdf"], inside, allowed)).rejects.toThrow(/outside the folders/);
+    await expect(inspectInput("door/secret.pdf", ["pdf"], inside, allowed)).rejects.toThrow(/outside the folders/);
+  });
+
+  it("saves only inside the allowed folders, and creates nothing outside", async () => {
+    expect(await prepareDirectory("results", inside, allowed)).toBe(path.join(inside, "results"));
+    await expect(prepareDirectory(path.join(outside, "results"), inside, allowed)).rejects.toThrow(/save_to is outside/);
+    if (symlinks) {
+      await expect(prepareDirectory("door/new", inside, allowed)).rejects.toThrow(/save_to is outside/);
+    }
+    expect(await readdir(outside)).toEqual(["secret.pdf"]);
+  });
+
+  it("matches whole folder names only", () => {
+    expect(isInsideDir("/a/b/c.pdf", "/a/b")).toBe(true);
+    expect(isInsideDir("/a/b", "/a/b")).toBe(true);
+    expect(isInsideDir("/a/bc/c.pdf", "/a/b")).toBe(false);
+    expect(isInsideDir("/a/..b/c.pdf", "/a")).toBe(true);
+    expect(isInsideDir("/a", "/a/b")).toBe(false);
+    expect(isInsideDir("/anything", "/")).toBe(true);
+  });
+
+  it("reads FLEXFILES_ALLOWED_DIRS, the defaults and the app's roots", () => {
+    expect(parseAllowedDirs(undefined, "/work")).toBeUndefined();
+    expect(parseAllowedDirs(` ${path.delimiter} `, "/work")).toBeUndefined();
+    expect(parseAllowedDirs(["/srv/docs", "sub", "~/Projects"].join(path.delimiter), "/work")).toEqual([
+      path.resolve("/srv/docs"),
+      path.resolve("/work/sub"),
+      path.join(homedir(), "Projects"),
+    ]);
+    expect(defaultAllowedDirs("/work/project", "/home/me")).toEqual([
+      path.resolve("/work/project"),
+      path.join("/home/me", "Documents"),
+      path.join("/home/me", "Downloads"),
+      path.join("/home/me", "Desktop"),
+    ]);
+    // Desktop apps start servers in /: that's not a folder to allow.
+    expect(defaultAllowedDirs(path.parse(process.cwd()).root, "/home/me")).toHaveLength(3);
+    const root = pathToFileURL(path.resolve("/work/project")).href;
+    expect(rootsToDirs([{ uri: root }, { uri: "https://example.com/" }])).toEqual([path.resolve("/work/project")]);
   });
 });
 
