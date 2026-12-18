@@ -94,6 +94,11 @@ function queryString(params: object): string {
   return query.size ? `?${query}` : "";
 }
 
+/** Ends a message with a full stop so text added after it reads right. */
+function sentence(text: string): string {
+  return /[.!?)]$/.test(text) ? text : `${text}.`;
+}
+
 function retryAfterSeconds(header: string | null): number | undefined {
   if (!header) return undefined;
   const seconds = Number(header);
@@ -216,7 +221,11 @@ export class FlexFilesClient {
       return envelope.data;
     }
 
-    const retryAfter = retryAfterSeconds(response.headers.get("Retry-After"));
+    // Retry-After only means "rate limited" on the limiter's own answers: the
+    // API's other 429s (e.g. a reminder already sent today) carry the
+    // limiter's window header too, and "try again in 54 seconds" was wrong.
+    const isRateLimit = response.status === 429 && (!envelope?.message || /^too many requests/i.test(String(envelope.message)));
+    const retryAfter = isRateLimit ? retryAfterSeconds(response.headers.get("Retry-After")) : undefined;
     if (response.status === 429 && retryOn429 && retryAfter !== undefined && retryAfter <= MAX_RETRY_AFTER_SECONDS && !body) {
       await sleep(retryAfter * 1000, signal);
       return this.request<T>(method, path, { ...options, retryOn429: false });
@@ -249,7 +258,7 @@ export class FlexFilesClient {
     }
     if (status === 429) {
       const wait = retryAfter !== undefined ? ` Try again in ${retryAfter} seconds.` : "";
-      return new FlexFilesApiError(`${apiMessage || "FlexFiles rate limit reached."}${wait}`, status, retryAfter);
+      return new FlexFilesApiError(`${sentence(apiMessage || "FlexFiles rate limit reached.")}${wait}`, status, retryAfter);
     }
     if (status >= 500) {
       const base = apiMessage || "FlexFiles had a server error.";
