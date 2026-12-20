@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.2 (unreleased)
+## 0.2.2 (2026-12-20)
 
 Fixes from the pre-listing production test (20 Dec 2026: Claude Code, Codex and scripted runs).
 
