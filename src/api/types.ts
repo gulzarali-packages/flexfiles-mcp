@@ -98,6 +98,8 @@ export interface DocumentRequest {
   templateId?: string | null;
   items: RequestItem[];
   dueAt?: string | null;
+  /** IANA time zone the request's dates are shown in. */
+  timezone?: string | null;
   counts?: { recipients?: number; completedRecipients?: number; openItems?: number; overdueItems?: number; awaitingReview?: number };
   sentAt?: string | null;
   completedAt?: string | null;

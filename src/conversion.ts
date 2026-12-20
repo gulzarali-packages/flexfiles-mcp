@@ -1,5 +1,5 @@
 import { openAsBlob } from "node:fs";
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -38,6 +38,10 @@ export interface ConversionOutcome {
   error?: string;
   queuePosition?: number | null;
   estimatedSeconds?: number | null;
+  /** Total size of the local input files (absent when an input was a link). */
+  inputBytes?: number;
+  /** Size of the saved result. */
+  outputBytes?: number;
   next?: string;
 }
 
@@ -127,6 +131,8 @@ export class ConversionRunner {
   // Per conversion and folder: asking again doesn't save a second copy, but
   // asking with another save_to does save one there.
   private readonly savedFiles = new Map<string, string[]>();
+  // Per conversion: the local inputs' total size, to report how the size changed.
+  private readonly inputBytes = new Map<string, number>();
 
   constructor(
     private readonly client: FlexFilesClient,
@@ -188,6 +194,9 @@ export class ConversionRunner {
 
     const created = await this.client.createConversion(form, run.signal);
     this.saveDirs.set(created.conversionId, saveDir);
+    if (files.every((file) => file.type === "local")) {
+      this.inputBytes.set(created.conversionId, files.reduce((sum, file) => sum + (file.type === "local" ? file.size : 0), 0));
+    }
     const waitSeconds = Math.min(Math.max(args.waitSeconds ?? DEFAULT_WAIT_SECONDS, 0), MAX_WAIT_SECONDS);
     const latest = await this.waitFor({ ...created, action: created.action ?? tool.action }, waitSeconds, run);
     return this.finish(latest, inputNames, { download, saveDir }, run);
@@ -241,6 +250,7 @@ export class ConversionRunner {
     if (options.download) {
       try {
         outcome.savedFiles = await this.save(outcome, result, options.saveDir, run.signal);
+        await this.addSizes(outcome);
       } catch (error) {
         if (run.signal?.aborted) throw error;
         // The conversion is done (and counted): hand back the links and the
@@ -252,6 +262,19 @@ export class ConversionRunner {
       }
     }
     return outcome;
+  }
+
+  /** Input and result sizes, when there's one saved result and the inputs were local files. */
+  private async addSizes(outcome: ConversionOutcome): Promise<void> {
+    const inputBytes = this.inputBytes.get(outcome.conversionId);
+    const [saved, ...others] = outcome.savedFiles ?? [];
+    if (inputBytes === undefined || !saved || others.length) return;
+    try {
+      outcome.outputBytes = (await stat(saved)).size;
+      outcome.inputBytes = inputBytes;
+    } catch {
+      // Size is a nicety; a file that can't be read now is reported without it.
+    }
   }
 
   private async save(outcome: ConversionOutcome, result: ConversionResult, saveDir: string, signal?: AbortSignal): Promise<string[]> {

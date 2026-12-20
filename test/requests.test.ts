@@ -86,6 +86,8 @@ describe("document request tools", () => {
       templateId: "t1",
       recipients: [{ name: "Sam Lee", email: "sam@example.com", saveAsContact: false }, { contactId: "c1" }],
       dueAt: "2027-01-31",
+      // The bare date ends at midnight where the user is.
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       send: true,
       source: "mcp",
     });
@@ -155,5 +157,25 @@ describe("document request tools", () => {
     expect(text(result)).toBe(
       'This API key doesn\'t have "Send and manage document requests" access. Turn it on with Edit access next to the key at https://flexfiles.io/en/account#api-keys.',
     );
+  });
+});
+
+describe("request dates", () => {
+  it("shows a due date as the day it falls on in the request's time zone", async () => {
+    const { day } = await import("../src/requests.js");
+    expect(day("2027-02-01T04:59:59Z", "America/New_York")).toBe("2027-01-31");
+    expect(day("2027-01-31T18:59:59Z", "Asia/Karachi")).toBe("2027-01-31");
+    expect(day("2027-01-31T23:59:59Z")).toBe("2027-01-31");
+    expect(day("2027-01-31T23:59:59Z", "Not/AZone")).toBe("2027-01-31");
+    expect(day(null)).toBeNull();
+  });
+});
+
+describe("result sizes", () => {
+  it("says how much smaller or larger the result is", async () => {
+    const { sizeChange } = await import("../src/server.js");
+    expect(sizeChange(238_079, 200_514)).toBe("Size: 232 KB → 196 KB (16% smaller).");
+    expect(sizeChange(1_845_988, 1_868_416)).toBe("Size: 1.8 MB → 1.8 MB (1% larger).");
+    expect(sizeChange(1000, 1000)).toBe("Size: 1000 bytes → 1000 bytes (about the same size).");
   });
 });

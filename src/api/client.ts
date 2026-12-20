@@ -82,6 +82,8 @@ export interface CreateDocumentRequestBody {
   items?: { type: "file"; label: string; required: boolean }[];
   recipients: ({ contactId: string } | { name?: string; email: string; saveAsContact?: boolean })[];
   dueAt?: string;
+  /** IANA time zone: a bare due date ends at midnight there, and emails show dates in it. */
+  timezone?: string;
   send: boolean;
   source: "mcp";
 }
@@ -254,7 +256,9 @@ export class FlexFilesClient {
       );
     }
     if (status === 403 && /plan|api access/i.test(apiMessage)) {
-      return new FlexFilesApiError(`${apiMessage} Compare plans: ${PRICING_URL}`, status);
+      // Say which plan has it, not just "upgrade".
+      const which = /document request/i.test(apiMessage) ? " Document requests come with the Business plan." : "";
+      return new FlexFilesApiError(`${apiMessage}${which} Compare plans: ${PRICING_URL}`, status);
     }
     if (status === 429) {
       const wait = retryAfter !== undefined ? ` Try again in ${retryAfter} seconds.` : "";

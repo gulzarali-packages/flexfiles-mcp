@@ -23,19 +23,30 @@ const ITEM_STATUS_WORDS: Record<string, string> = {
   waived: "waived",
 };
 
-const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : null);
+/** The day a date falls on in the request's time zone (YYYY-MM-DD), as its emails and upload page show it. */
+export function day(iso?: string | null, timeZone?: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  try {
+    // en-CA formats as YYYY-MM-DD.
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "UTC", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
 
 export function requestLine(request: DocumentRequest): string {
   const counts = request.counts ?? {};
   const people = counts.recipients ? ` · ${counts.completedRecipients ?? 0} of ${counts.recipients} done` : "";
-  const due = request.dueAt ? ` · due ${day(request.dueAt)}` : "";
+  const due = request.dueAt ? ` · due ${day(request.dueAt, request.timezone)}` : "";
   return `${request.id} · ${request.title} · ${request.status}${people}${due}`;
 }
 
 /** Who has sent what: one line per person with what is still missing. */
 export function describeRequestDetail(detail: DocumentRequestDetail): string {
   const { request, recipients, matrix } = detail;
-  const lines = [`${request.title} (${request.id}) · ${request.status}${request.dueAt ? ` · due ${day(request.dueAt)}` : ""}`];
+  const lines = [`${request.title} (${request.id}) · ${request.status}${request.dueAt ? ` · due ${day(request.dueAt, request.timezone)}` : ""}`];
   if (!recipients.length) {
     lines.push(request.status === "draft" ? "Draft: not sent to anyone yet." : "No recipients.");
   }

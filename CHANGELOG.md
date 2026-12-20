@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.2 (unreleased)
+
+Fixes from the pre-listing production test (20 Dec 2026: Claude Code, Codex and scripted runs).
+
+- Document requests carry your time zone, so a due date like "2027-01-31" ends at midnight where
+  you are, and the emails and upload page show the 31st. Due dates in answers are shown in the
+  request's time zone.
+- Results report the size before and after ("Size: 232 KB → 196 KB (16% smaller)") and return
+  `inputBytes` and `outputBytes`, so the assistant can say what a compression achieved.
+- Every tool setting has a description.
+- A plan without document requests is told they come with the Business plan.
+- README: Codex setup, and how to let conversions run without asking each time.
+
 ## 0.2.1 (2026-12-18)
 
 Fixes from a deep test of 0.2.0 (local and production, plus real Claude Code runs).

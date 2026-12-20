@@ -18,6 +18,7 @@ import {
 } from "./conversion.js";
 import { InputFileError } from "./files/local.js";
 import { RequestInputError, describeRequestDetail, requestLine, resolveFolder, resolveTemplate } from "./requests.js";
+import { localTimeZone } from "./util.js";
 
 export const SERVER_NAME = "flexfiles";
 
@@ -45,6 +46,8 @@ const conversionOutputShape = {
   error: z.string().optional(),
   queuePosition: z.number().int().nullable().optional(),
   estimatedSeconds: z.number().int().nullable().optional(),
+  inputBytes: z.number().int().optional().describe("Total size of the local input files"),
+  outputBytes: z.number().int().optional().describe("Size of the saved result"),
   next: z.string().optional().describe("What to do next when the job isn't finished or failed"),
 };
 
@@ -106,6 +109,7 @@ function describeOutcome(outcome: ConversionOutcome): string {
   const lines = [`${action} finished.`];
   if (outcome.savedFiles?.length) {
     lines.push(`Saved to: ${outcome.savedFiles.join(", ")}`);
+    if (outcome.inputBytes && outcome.outputBytes !== undefined) lines.push(sizeChange(outcome.inputBytes, outcome.outputBytes));
   } else {
     const link = (outcome.outputCount ?? 1) > 1 ? outcome.zipUrl : outcome.resultUrl ?? outcome.zipUrl;
     if (link) lines.push(`Download (link valid ${Math.round((outcome.expiresInSeconds ?? 3600) / 60)} min): ${link}`);
@@ -114,6 +118,19 @@ function describeOutcome(outcome: ConversionOutcome): string {
   if (outcome.resultNotice) lines.push(`Note from FlexFiles: ${JSON.stringify(outcome.resultNotice)}`);
   if (outcome.next) lines.push(outcome.next);
   return lines.join("\n");
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} bytes`;
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
+}
+
+/** "Size: 238 KB → 196 KB (18% smaller)", so the assistant can say what a compression achieved. */
+export function sizeChange(inputBytes: number, outputBytes: number): string {
+  const change = Math.round((1 - outputBytes / inputBytes) * 100);
+  const words = change > 0 ? `${change}% smaller` : change < 0 ? `${-change}% larger` : "about the same size";
+  return `Size: ${formatBytes(inputBytes)} → ${formatBytes(outputBytes)} (${words}).`;
 }
 
 function outcomeResult(outcome: ConversionOutcome): CallToolResult {
@@ -243,7 +260,7 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
       description:
         "Check a conversion started earlier; once it's completed, save the result locally (once) and return the paths and download links.",
       inputSchema: {
-        conversion_id: z.string().min(1),
+        conversion_id: z.string().min(1).describe("The conversion_id that convert_file or list_conversions returned"),
         wait_seconds: z.number().int().min(0).max(MAX_WAIT_SECONDS).optional().describe("Wait up to this long for it to finish (default 0)"),
         save_to: z.string().optional().describe("Folder to save the result in (default: where convert_file would have saved it)"),
         download: z.boolean().optional().describe("Save the result locally (default true)"),
@@ -266,10 +283,10 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming }: Cr
     "list_conversions",
     {
       title: "List conversions",
-      description: "List the account's finished conversions, newest first (website and API).",
+      description: "List the account's finished conversions, newest first (website and API, across the workspaces the key's owner has).",
       inputSchema: {
-        status: z.enum(["any", "completed", "failed"]).optional(),
-        action: z.enum(actions).optional(),
+        status: z.enum(["any", "completed", "failed"]).optional().describe("Finished ones only (default completed), failed ones (with the reason), or both"),
+        action: z.enum(actions).optional().describe("Only conversions with this FlexFiles tool"),
         limit: z.number().int().min(1).max(100).optional().describe("Default 25"),
         source: z.enum(["any", "api", "web"]).optional().describe("Started through the API, on the website, or either"),
       },
@@ -344,7 +361,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         query: z.string().optional().describe("Part of the request title"),
         contact_id: z.string().optional().describe("Only requests sent to this contact (see find_contact)"),
         limit: z.number().int().min(1).max(100).optional().describe("Default 25"),
-        page: z.number().int().min(1).optional(),
+        page: z.number().int().min(1).optional().describe("Page of results, from 1 (default 1)"),
       },
       outputSchema: { requests: z.array(z.record(z.string(), z.unknown())), total: z.number().int().optional() },
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -374,7 +391,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
     {
       title: "Get document request",
       description: "Show one document request: each person, their status, and which items are still missing, waiting for review or overdue.",
-      inputSchema: { request_id: z.string().min(1) },
+      inputSchema: { request_id: z.string().min(1).describe("The request's id, from list_document_requests or create_document_request") },
       outputSchema: requestDetailShape,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -399,16 +416,17 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         recipients: z
           .array(
             z.object({
-              name: z.string().optional(),
-              email: z.string().optional(),
+              name: z.string().optional().describe("Their name, used in the email greeting"),
+              email: z.string().optional().describe("Where the upload link is emailed"),
               contact_id: z.string().optional().describe("A contact from find_contact, instead of name and email"),
             }),
           )
           .min(1)
-          .max(50),
+          .max(50)
+          .describe("Who to ask: each gets their own private upload link"),
         title: z.string().optional().describe("Shown to recipients; required without a template, else defaults to the template's"),
-        message: z.string().optional(),
-        due_at: z.string().optional().describe("ISO date or date-time"),
+        message: z.string().optional().describe("A note shown in the email and on the upload page; {firstName} is replaced with each person's first name"),
+        due_at: z.string().optional().describe("ISO date (the end of that day in the user's time zone) or date-time"),
         send: z.boolean().optional().describe("Email the recipients now (default true); false saves a draft"),
         save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
       },
@@ -437,6 +455,9 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
             items: items.length ? items.map((label) => ({ type: "file" as const, label, required: true })) : undefined,
             recipients,
             dueAt: args.due_at?.trim() || undefined,
+            // A bare due date ends at midnight where the user is, and the
+            // emails and upload page show the same day.
+            timezone: localTimeZone(),
             send: args.send ?? true,
             source: "mcp",
           },
@@ -461,7 +482,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         "Email a reminder to one person on a document request (by email) or to everyone who still owes something. " +
         "Each person gets at most one manual reminder a day.",
       inputSchema: {
-        request_id: z.string().min(1),
+        request_id: z.string().min(1).describe("The request's id, from list_document_requests"),
         recipient_email: z.string().optional().describe("Remind only this person; omit to remind everyone still open"),
       },
       outputSchema: { reminded: z.number().int(), notReminded: z.array(z.string()) },
@@ -515,7 +536,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
       title: "Find contact",
       description: "Find saved contacts by name, email, organization, reference or tag.",
       inputSchema: {
-        query: z.string().min(1),
+        query: z.string().min(1).describe("Part of a name, email, organization, reference or tag"),
         limit: z.number().int().min(1).max(50).optional().describe("Default 10"),
       },
       outputSchema: { contacts: z.array(z.record(z.string(), z.unknown())) },

@@ -33,6 +33,12 @@ describe("FlexFilesClient", () => {
     await expect(client.authCheck()).rejects.toThrow(`API access isn't included in your plan. Compare plans: ${PRICING_URL}`);
   });
 
+  it("names the Business plan when a plan doesn't include document requests", async () => {
+    const message = "Document requests are not available on your current plan. Please upgrade to unlock this feature.";
+    const client = clientWith([{ status: 403, body: envelope(403, message) }]);
+    await expect(client.authCheck()).rejects.toThrow(`${message} Document requests come with the Business plan. Compare plans: ${PRICING_URL}`);
+  });
+
   it("says once to try again on a server error", async () => {
     const said = await clientWith([{ status: 502, body: envelope(502, "The reminder could not be sent. Try again later.") }]).authCheck().catch((e) => e.message);
     expect(said).toBe("The reminder could not be sent. Try again later. (HTTP 502)");

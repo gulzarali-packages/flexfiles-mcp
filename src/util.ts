@@ -13,6 +13,15 @@ export function withTimeout(timeoutMs: number, signal?: AbortSignal): AbortSigna
   return controller.signal;
 }
 
+/** This computer's IANA time zone (e.g. "Europe/London"), or undefined when unknown. */
+export function localTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(signal.reason);

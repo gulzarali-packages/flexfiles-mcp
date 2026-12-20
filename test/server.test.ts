@@ -123,6 +123,19 @@ describe("FlexFiles MCP server", () => {
     expect(form.compressionPreset).toEqual({ value: "maximum" });
     expect(form.compressionLevel).toEqual({ value: "80" });
     expect(form["files[]"]).toMatchObject({ fileName: "report.pdf", size: PDF_BYTES.length });
+    // Before and after sizes, so the assistant can say what it achieved.
+    expect(result.structuredContent).toMatchObject({ inputBytes: PDF_BYTES.length, outputBytes: api.resultBytes.length });
+    expect(text(result)).toMatch(/^Size: .+ → .+ \((\d+% (smaller|larger)|about the same size)\)\.$/m);
+  });
+
+  it("describes every setting of every tool, as directories score them", async () => {
+    const { tools } = await client.listTools();
+    const missing = tools.flatMap((tool) =>
+      Object.entries((tool.inputSchema.properties ?? {}) as Record<string, { description?: string }>)
+        .filter(([, schema]) => !schema.description?.trim())
+        .map(([name]) => `${tool.name}.${name}`),
+    );
+    expect(missing).toEqual([]);
   });
 
   it("names a result after the tool when FlexFiles reuses the input's name", async () => {

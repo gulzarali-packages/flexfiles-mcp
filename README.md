@@ -60,6 +60,19 @@ claude mcp add flexfiles --env FLEXFILES_API_KEY=ff_your_key -- npx -y @flexfile
 }
 ```
 
+**Codex**: `~/.codex/config.toml`. Codex asks before every FlexFiles action; the last two lines let
+conversions run without asking each time (the tools that email people still ask):
+
+```toml
+[mcp_servers.flexfiles]
+command = "npx"
+args = ["-y", "@flexfiles-hq/mcp"]
+env = { FLEXFILES_API_KEY = "ff_your_key" }
+
+[mcp_servers.flexfiles.tools.convert_file]
+approval_mode = "approve"
+```
+
 Other apps that run local MCP servers take the same command (`npx -y @flexfiles-hq/mcp`) and
 environment variable.
 
@@ -69,7 +82,7 @@ environment variable.
 | --- | --- |
 | `convert_file` | Runs a FlexFiles tool on local files or https links, waits for the result (50 s by default) and saves it locally. |
 | `get_conversion` | Checks a conversion that took longer and saves its result once it's done. |
-| `list_conversions` | Lists recent conversions, newest first. |
+| `list_conversions` | Lists recent conversions, newest first, across the workspaces the key's owner has. |
 | `list_tools` | Shows each tool's accepted files and settings (passwords, page ranges, formats). |
 | `get_account` | Shows which FlexFiles account and plan the key uses. |
 | `list_document_requests` | Lists document requests (files asked of clients and others) and how many people are done. |
