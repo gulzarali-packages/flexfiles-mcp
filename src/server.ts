@@ -33,7 +33,7 @@ export const SERVER_NAME = "flexfiles";
 
 const INSTRUCTIONS = `FlexFiles converts, compresses, merges, splits, OCRs and edits PDFs and images.
 Use convert_file with the files' local paths (or https links). Results are saved next to the first input file unless save_to names a folder, and the saved paths are returned.
-Local files and save_to must be inside the folders the app shares with this server (its roots), else the folders in ${ALLOWED_DIRS_ENV}, else the working folder, Documents, Downloads and Desktop; paths elsewhere are refused.
+Local files and save_to must be inside the folders the app shares with this server (its roots), else the folders in ${ALLOWED_DIRS_ENV}, else Documents, Downloads, Desktop and the working folder (unless that's the home folder); paths elsewhere are refused, so prefer absolute paths such as ~/Documents/report.pdf.
 Each tool's settings (passwords, page ranges, formats) go in options; call list_tools with an action to see them.
 Long jobs return a conversion_id: call get_conversion later to collect the result.
 Document requests ask people (clients, candidates) for files through a private upload link: list_document_requests and get_document_request show who has sent what; create_document_request saves a draft unless send is true, and send_document_request_reminder emails people, so confirm the recipients and wording with the user first. They need a key with document request access.

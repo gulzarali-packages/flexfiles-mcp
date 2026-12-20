@@ -106,7 +106,8 @@ function describeAllowed(allowed: AllowedDirectories): string {
     case "env":
       return `the folders in ${ALLOWED_DIRS_ENV} (${where})`;
     default:
-      return `the working folder, Documents, Downloads and Desktop (${where}). To use others, set ${ALLOWED_DIRS_ENV} in the server's settings`;
+      // The working folder is left out when it's the home folder or above it.
+      return `${allowed.dirs.length > DEFAULT_HOME_FOLDERS.length ? "the working folder, " : ""}Documents, Downloads and Desktop (${where}). To use others, set ${ALLOWED_DIRS_ENV} in the server's settings`;
   }
 }
 
