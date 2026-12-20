@@ -93,6 +93,7 @@ describe("document request tools", () => {
       source: "mcp",
     });
     expect(text(result)).toMatch(/^Sent "Year-end accounts" to 2 people; files go to Clients \/ Acme\./);
+    expect(result.structuredContent).toMatchObject({ folderPath: "Clients / Acme", summary: expect.stringMatching(/^Sent "Year-end accounts"/) });
   });
 
   it("saves a draft, emailing no one, unless send is true", async () => {
@@ -104,6 +105,13 @@ describe("document request tools", () => {
     expect(result.isError).toBeFalsy();
     expect(sent("POST", "/api/v1/document-requests")[0]!.json).toMatchObject({ send: false });
     expect(text(result)).toMatch(/as a draft \(not sent\); files will go to Clients \/ Acme\. The user can review and send it in FlexFiles/);
+    // Apps that show the model structuredContent instead of the text (Claude
+    // Desktop, Claude Code) still learn the folder and that nothing was sent.
+    expect(result.structuredContent).toMatchObject({
+      request: { status: "draft" },
+      folderPath: "Clients / Acme",
+      summary: expect.stringMatching(/as a draft \(not sent\); files will go to Clients \/ Acme\. The user can review and send it in FlexFiles/),
+    });
     const { tools } = await client.listTools();
     const create = tools.find((tool) => tool.name === "create_document_request")!;
     expect(create.description).toMatch(/By default this saves a draft that emails no one/);

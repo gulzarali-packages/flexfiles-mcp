@@ -15,6 +15,10 @@ Security fixes (FlexFiles security audit, 2026-12-18, V-67). Both change behavio
   `send: true`, which the tool description reserves for after the user confirms. Before, leaving
   `send` out emailed up to 50 people.
 - New setting `FLEXFILES_ALLOWED_DIRS` (README, `server.json`).
+- `create_document_request` names the folder the files go to, and says whether the request was sent
+  or saved as a draft, also in its structured result (`folderPath`, `summary`). Claude Desktop and
+  Claude Code give the assistant the structured result rather than the text, so it couldn't tell
+  you the folder before.
 
 ## 0.2.2 (2026-12-20)
 

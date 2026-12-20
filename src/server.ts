@@ -77,6 +77,14 @@ const requestDetailShape = {
   matrix: z.record(z.string(), z.unknown()),
 };
 
+// Claude Desktop and Claude Code hand the model structuredContent rather than
+// the text, so what the text says about a new request is repeated here.
+const createRequestOutputShape = {
+  ...requestDetailShape,
+  folderPath: z.string().optional().describe("The folder people's files are saved in"),
+  summary: z.string().optional().describe("Whether it was sent or saved as a draft, where files go, and what the user can do next"),
+};
+
 /**
  * Keeps only the fields an output schema declares. Apps that validate results
  * (the SDK client does once it has listed the tools) reject any other field,
@@ -483,7 +491,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
           .describe("true emails the recipients now (only once the user has confirmed); default false saves a draft"),
         save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
       },
-      outputSchema: requestDetailShape,
+      outputSchema: createRequestOutputShape,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (args, extra) =>
@@ -524,7 +532,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
           : `Saved "${detail.request.title}" as a draft (not sent); files will go to ${folder.path}. The user can review and send it in FlexFiles (Workspace > Requests).`;
         return {
           content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
-          structuredContent: fitToShape(requestDetailShape, detail),
+          structuredContent: { ...fitToShape(requestDetailShape, detail), folderPath: folder.path, summary: head },
         };
       }),
   );
