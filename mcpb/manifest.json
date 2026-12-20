@@ -1,0 +1,52 @@
+{
+  "$schema": "https://raw.githubusercontent.com/modelcontextprotocol/mcpb/main/dist/mcpb-manifest.schema.json",
+  "manifest_version": "0.3",
+  "name": "flexfiles-mcp",
+  "display_name": "FlexFiles",
+  "version": "0.0.0",
+  "description": "Convert, compress, merge, split, OCR and edit PDFs and images, and ask clients for documents.",
+  "long_description": "FlexFiles runs 29 PDF and image tools on files on your computer: convert to and from Word, Excel, PowerPoint, HTML, text and images, compress, merge, split, protect, unlock, OCR, straighten scans, remove backgrounds and more. Results are saved next to the original, and originals are never changed.\n\nFiles are read only from your Documents, Downloads and Desktop folders (or the folders your app shares with the server). On the Business plan it can also ask clients for documents through a private upload link; new requests are saved as drafts unless you ask the assistant to send them.\n\nNeeds a FlexFiles API key from Account > API Keys (Pro or Business plan).",
+  "author": {
+    "name": "FlexFiles",
+    "url": "https://flexfiles.io"
+  },
+  "homepage": "https://flexfiles.io/en/integrations/mcp",
+  "documentation": "https://flexfiles.io/en/docs/developer-api/mcp",
+  "support": "https://github.com/gulzarali-packages/flexfiles-mcp/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gulzarali-packages/flexfiles-mcp"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "keywords": ["pdf", "convert", "compress", "ocr", "merge", "images", "document requests"],
+  "privacy_policies": ["https://flexfiles.io/en/privacy"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "FLEXFILES_API_KEY": "${user_config.api_key}"
+      }
+    }
+  },
+  "tools": [],
+  "tools_generated": false,
+  "user_config": {
+    "api_key": {
+      "type": "string",
+      "title": "FlexFiles API key",
+      "description": "From Account > API Keys on flexfiles.io (Pro or Business plan).",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {
+      "node": ">=20.0.0"
+    }
+  }
+}
