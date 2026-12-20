@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-20)
 
 Security fixes (FlexFiles security audit, 2026-12-18, V-67). Both change behaviour:
 
