@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (2026-12-20)
+
+- Files and `save_to` folders reached through a symlink into an allowed folder are accepted again.
+  0.3.0 refused them, e.g. on macOS a file under `/tmp` or `/var` (which lead to `/private`) when
+  the working folder was there. Paths are judged by where they really lead; paths outside still
+  get the same refusal whether or not they exist.
+- Releases publish only after tests pass on Linux, macOS and Windows.
+
 ## 0.3.0 (2026-12-20)
 
 Security fixes (FlexFiles security audit, 2026-12-18, V-67). Both change behaviour:
