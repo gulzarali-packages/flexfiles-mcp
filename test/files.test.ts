@@ -187,6 +187,11 @@ describe("allowed folders", () => {
     ]);
     // Desktop apps start servers in /: that's not a folder to allow.
     expect(defaultAllowedDirs(path.parse(process.cwd()).root, "/home/me")).toHaveLength(3);
+    // Claude Desktop on Linux starts servers in the home folder: allowing it
+    // would let in ~/.ssh and everything else, so only the usual folders count.
+    expect(defaultAllowedDirs("/home/me", "/home/me")).toHaveLength(3);
+    expect(defaultAllowedDirs("/home", "/home/me")).toHaveLength(3);
+    expect(defaultAllowedDirs("/home/me/Projects/app", "/home/me")[0]).toBe(path.resolve("/home/me/Projects/app"));
     const root = pathToFileURL(path.resolve("/work/project")).href;
     expect(rootsToDirs([{ uri: root }, { uri: "https://example.com/" }])).toEqual([path.resolve("/work/project")]);
   });

@@ -116,8 +116,8 @@ Example requests:
   1. the folders your AI app shares with the server (MCP roots, e.g. the open project or workspace),
      plus any in `FLEXFILES_ALLOWED_DIRS`, when the app shares roots;
   2. otherwise the folders in `FLEXFILES_ALLOWED_DIRS`, when it's set;
-  3. otherwise the server's working folder (unless that's `/`), `~/Documents`, `~/Downloads` and
-     `~/Desktop`.
+  3. otherwise the server's working folder (unless that's your home folder or `/`, where desktop
+     apps start servers), `~/Documents`, `~/Downloads` and `~/Desktop`.
 
   A path elsewhere, or a symlink leading elsewhere, is refused before anything is read or
   uploaded, so a document asking the assistant to upload `~/Private/tax-return.pdf` or save into

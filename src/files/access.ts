@@ -11,7 +11,7 @@ import { InputFileError, resolveLocalPath } from "./local.js";
 //   1. the folders the app shares with the server (MCP roots), when it does,
 //      plus FLEXFILES_ALLOWED_DIRS if set;
 //   2. otherwise FLEXFILES_ALLOWED_DIRS, when set;
-//   3. otherwise the working folder (unless it's a filesystem root, where
+//   3. otherwise the working folder (unless it's the home folder or above it, where
 //      desktop apps start servers), ~/Documents, ~/Downloads and ~/Desktop.
 
 export const ALLOWED_DIRS_ENV = "FLEXFILES_ALLOWED_DIRS";
@@ -40,10 +40,18 @@ export function parseAllowedDirs(value: string | undefined, cwd: string): string
   return dirs.length ? dirs : undefined;
 }
 
-/** The working folder (unless it's a filesystem root) and the usual document folders. */
+/**
+ * The working folder and the usual document folders. The working folder is
+ * left out when it is the home folder or above it (a filesystem root, say):
+ * desktop apps start servers there (Claude Desktop on Linux uses the home
+ * folder), and allowing it would let in ~/.ssh, ~/.aws and every other file.
+ */
 export function defaultAllowedDirs(cwd: string, home: string = homedir()): string[] {
   const resolved = path.resolve(cwd);
-  const dirs = resolved === path.parse(resolved).root ? [] : [resolved];
+  const homeDir = path.resolve(home);
+  const fromCwd = path.relative(resolved, homeDir);
+  const coversHome = fromCwd === "" || (!fromCwd.startsWith("..") && !path.isAbsolute(fromCwd));
+  const dirs = resolved === path.parse(resolved).root || coversHome ? [] : [resolved];
   return [...dirs, ...DEFAULT_HOME_FOLDERS.map((name) => path.join(home, name))];
 }
 

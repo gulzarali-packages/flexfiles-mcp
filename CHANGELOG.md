@@ -6,7 +6,7 @@ Security fixes (FlexFiles security audit, 2026-12-18, V-67). Both change behavio
 
 - **Local files and `save_to` are limited to allowed folders**: the folders the app shares with the
   server (MCP roots) plus `FLEXFILES_ALLOWED_DIRS`; without roots, `FLEXFILES_ALLOWED_DIRS`; without
-  either, the working folder (unless it's `/`), `~/Documents`, `~/Downloads` and `~/Desktop`. Paths
+  either, the working folder (unless it's your home folder or `/`), `~/Documents`, `~/Downloads` and `~/Desktop`. Paths
   elsewhere, and symlinks leading elsewhere, are refused before anything is read or uploaded, and
   `save_to` never creates folders outside. The roots are asked for again when the app says they
   changed. A prompt-injected assistant could otherwise upload any readable document to the account
