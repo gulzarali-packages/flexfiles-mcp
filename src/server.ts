@@ -521,7 +521,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
         const sent = detail.request.status === "sent";
         const head = sent
           ? `Sent "${detail.request.title}" to ${detail.recipients.length} ${detail.recipients.length === 1 ? "person" : "people"}; files go to ${folder.path}.`
-          : `Saved "${detail.request.title}" as a draft (not sent). The user can review and send it in FlexFiles (Workspace > Requests).`;
+          : `Saved "${detail.request.title}" as a draft (not sent); files will go to ${folder.path}. The user can review and send it in FlexFiles (Workspace > Requests).`;
         return {
           content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
           structuredContent: fitToShape(requestDetailShape, detail),

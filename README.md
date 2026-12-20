@@ -94,9 +94,11 @@ environment variable.
 
 The document request tools need a key with document request access (Account > API Keys > Edit
 access) on a plan with document requests. The two that can email people are marked as reaching
-outside the app, so your AI app asks before using them. `create_document_request` saves a draft
-unless the assistant passes `send: true`, which it should do only after you confirm the recipients
-and wording; review and send drafts in FlexFiles under Workspace > Requests.
+outside the app, but not every app asks before running such tools (Claude Desktop doesn't), so the
+server doesn't rely on it: `create_document_request` saves a draft unless the assistant passes
+`send: true`, which it is told to do only after you confirm the recipients and wording. Review and
+send drafts in FlexFiles under Workspace > Requests. `send_document_request_reminder` emails at once,
+at most once a day per person.
 
 Example requests:
 

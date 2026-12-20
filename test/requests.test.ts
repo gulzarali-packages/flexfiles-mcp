@@ -103,7 +103,7 @@ describe("document request tools", () => {
     });
     expect(result.isError).toBeFalsy();
     expect(sent("POST", "/api/v1/document-requests")[0]!.json).toMatchObject({ send: false });
-    expect(text(result)).toMatch(/as a draft \(not sent\)\. The user can review and send it in FlexFiles/);
+    expect(text(result)).toMatch(/as a draft \(not sent\); files will go to Clients \/ Acme\. The user can review and send it in FlexFiles/);
     const { tools } = await client.listTools();
     const create = tools.find((tool) => tool.name === "create_document_request")!;
     expect(create.description).toMatch(/By default this saves a draft that emails no one/);
@@ -127,7 +127,7 @@ describe("document request tools", () => {
     const body = sent("POST", "/api/v1/document-requests")[0]!.json!;
     expect(body.items).toEqual([{ type: "file", label: "Bank statements", required: true }]);
     expect(body).toMatchObject({ title: "Q4", send: false, recipients: [{ email: "sam@example.com", saveAsContact: true }] });
-    expect(text(result)).toMatch(/^Saved "Q4" as a draft \(not sent\)\./);
+    expect(text(result)).toMatch(/^Saved "Q4" as a draft \(not sent\); files will go to Clients\./);
   });
 
   it("asks instead of guessing, and checks input before anything is sent", async () => {
