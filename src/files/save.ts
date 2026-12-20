@@ -5,7 +5,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { withTimeout } from "../util.js";
-import { assertAllowedPath, realPathForCreate, type AllowedDirectories } from "./access.js";
+import { assertAllowedPath, isAllowedPath, outsideAllowedError, realPathForCreate, type AllowedDirectories } from "./access.js";
 import { InputFileError, resolveLocalPath } from "./local.js";
 
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
@@ -37,9 +37,13 @@ function candidateName(name: string, attempt: number): string {
  */
 export async function prepareDirectory(value: string, cwd: string, allowed: AllowedDirectories): Promise<string> {
   const directory = resolveLocalPath(value, cwd);
-  assertAllowedPath("save_to", directory, allowed);
-  // Through a symlinked parent, the folder would really be created elsewhere.
-  assertAllowedPath("save_to", await realPathForCreate(directory), allowed);
+  // What counts is where the folder really is, or would be created: through a
+  // symlinked parent that may be elsewhere, and a path may reach an allowed
+  // folder through a symlink (on macOS /var and /tmp lead to /private).
+  const real = await realPathForCreate(directory);
+  if (!isAllowedPath(real, allowed)) {
+    throw outsideAllowedError("save_to", isAllowedPath(directory, allowed) ? real : directory, allowed);
+  }
   const existing = await stat(directory).catch(() => undefined);
   if (existing && !existing.isDirectory()) {
     throw new InputFileError(`save_to is a file, not a folder: ${directory}`);

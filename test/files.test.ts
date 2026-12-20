@@ -153,6 +153,26 @@ describe("allowed folders", () => {
     await expect(inspectInput("door/secret.pdf", ["pdf"], inside, allowed)).rejects.toThrow(/outside the folders/);
   });
 
+  it.skipIf(!symlinks)("accepts a path that reaches an allowed folder through a symlink", async () => {
+    // As on macOS, where /var/folders/… (tmpdir) is really /private/var/folders/…
+    // and the working folder is reported in that real form.
+    const alias = path.join(base, "alias");
+    await symlink(inside, alias);
+    try {
+      expect(await inspectInput(path.join(alias, "report.pdf"), ["pdf"], base, allowed)).toMatchObject({
+        type: "local",
+        path: path.join(inside, "report.pdf"),
+      });
+      expect(await prepareDirectory(path.join(alias, "via-alias"), base, allowed)).toBe(path.join(alias, "via-alias"));
+      expect(await readdir(inside)).toContain("via-alias");
+      // A missing file named through the alias is reported missing, not outside.
+      await expect(inspectInput(path.join(alias, "nope.pdf"), ["pdf"], base, allowed)).rejects.toThrow(/File not found/);
+    } finally {
+      await rm(alias);
+      await rm(path.join(inside, "via-alias"), { recursive: true, force: true });
+    }
+  });
+
   it("saves only inside the allowed folders, and creates nothing outside", async () => {
     expect(await prepareDirectory("results", inside, allowed)).toBe(path.join(inside, "results"));
     await expect(prepareDirectory(path.join(outside, "results"), inside, allowed)).rejects.toThrow(/save_to is outside/);

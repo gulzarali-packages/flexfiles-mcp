@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { FileKind, ToolInfo } from "../api/types.js";
-import { assertAllowedPath, type AllowedDirectories } from "./access.js";
+import { isAllowedPath, outsideAllowedError, realPathForCreate, type AllowedDirectories } from "./access.js";
 import { detectFileKind, HEAD_BYTES, KIND_NOUNS } from "./kinds.js";
 
 // No FlexFiles plan accepts a bigger file, so don't start an upload the API
@@ -76,16 +76,17 @@ export async function inspectInput(
   }
 
   const requested = resolveLocalPath(input, cwd);
-  // Checked before touching the file, so paths outside can't even be probed.
-  assertAllowedPath(label, requested, allowed);
-  let resolved: string;
-  try {
-    resolved = await realpath(requested);
-  } catch {
-    throw new InputFileError(`${label} not found: ${requested}`);
+  const resolved = await realpath(requested).catch(() => undefined);
+  // What counts is where the path really leads (for a missing file, where its
+  // folder does): a symlink inside an allowed folder may point anywhere, and a
+  // path may reach an allowed folder through a symlink (on macOS /var and /tmp
+  // lead to /private, where the working folder is). Paths outside all get the
+  // same answer, whether or not they exist, so nothing outside can be probed.
+  const real = resolved ?? (await realPathForCreate(requested));
+  if (!isAllowedPath(real, allowed)) {
+    throw outsideAllowedError(label, isAllowedPath(requested, allowed) ? real : requested, allowed);
   }
-  // A symlink inside an allowed folder may point anywhere.
-  assertAllowedPath(label, resolved, allowed);
+  if (!resolved) throw new InputFileError(`${label} not found: ${requested}`);
   const info = await stat(resolved);
   if (!info.isFile()) {
     throw new InputFileError(`${label} is not a file: ${requested}. Name each file separately; folders aren't sent.`);
