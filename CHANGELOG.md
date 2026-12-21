@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.3 (unreleased)
+
+Security fix (FlexFiles security audit, 2026-12-21, M-20):
+
+- **Network and device paths are refused before anything is looked up.** On Windows, a file or
+  `save_to` such as `\\server\share\x.pdf`, `//server/share/x.pdf` or `file://server/share/x.pdf`
+  made the computer connect to that server while the path was being checked, which can send your
+  Windows sign-in (an NTLM hash) to it, even though the path was then refused. A document could
+  lead the assistant to name such a path. Now these are refused first, on every platform:
+  - device paths (`\\?\…`, `\\.\…`) always;
+  - `file://` links that name another computer always (`file:///…` and `file://localhost/…` still work);
+  - other network paths unless they are inside an allowed folder on that same share (for example a
+    share you listed in `FLEXFILES_ALLOWED_DIRS`).
+
 ## 0.3.2 (2026-12-21)
 
 - Results with several files (split, PDF to JPG) offer only the ZIP. The answer used to carry a
