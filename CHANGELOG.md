@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2 (unreleased)
+
+- Results with several files (split, PDF to JPG) offer only the ZIP. The answer used to carry a
+  single `resultUrl` beside it, which was only the first file.
+- Asking `get_conversion` again about a result already saved says so (`alreadySaved`, "Already saved
+  earlier (no new copy)") instead of reporting the same files as newly saved.
+- A folder passed as a file is refused as "a folder, not a file" (it said "File is not a file").
+- `list_document_requests` and `find_contact` describe what they return and when to use them.
+- Each GitHub release carries the `.mcpb` bundle for one-click install in Claude Desktop.
+- The lockfile takes the fixed `cross-spawn` (a dependency of the MCP SDK's client, which the server
+  doesn't run).
+
 ## 0.3.1 (2026-12-20)
 
 - Files and `save_to` folders reached through a symlink into an allowed folder are accepted again.
