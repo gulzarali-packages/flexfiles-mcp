@@ -168,6 +168,10 @@ describe("FlexFiles MCP server", () => {
     expect((again.structuredContent as { savedFiles: string[] }).savedFiles).toEqual(
       (first.structuredContent as { savedFiles: string[] }).savedFiles,
     );
+    // Said as saved before, not as a new file.
+    expect(first.structuredContent).not.toHaveProperty("alreadySaved");
+    expect(again.structuredContent).toMatchObject({ alreadySaved: true });
+    expect(text(again)).toContain("Already saved earlier (no new copy):");
     expect((await readdir(dir)).filter((name) => name.startsWith("report_compressed"))).toHaveLength(1);
   });
 
@@ -176,6 +180,7 @@ describe("FlexFiles MCP server", () => {
     const id = (first.structuredContent as { conversionId: string }).conversionId;
     const copy = await call("get_conversion", { conversion_id: id, save_to: "copies" });
     expect((copy.structuredContent as { savedFiles: string[] }).savedFiles).toEqual([path.join(dir, "copies", "report_compressed.pdf")]);
+    expect(copy.structuredContent).not.toHaveProperty("alreadySaved");
     const again = await call("get_conversion", { conversion_id: id, save_to: "copies" });
     expect((again.structuredContent as { savedFiles: string[] }).savedFiles).toEqual([path.join(dir, "copies", "report_compressed.pdf")]);
   });
@@ -195,6 +200,10 @@ describe("FlexFiles MCP server", () => {
     api.nextOutputCount = 3;
     const result = await call("convert_file", { action: "pdf-to-jpg", files: ["report.pdf"], save_to: "out" });
     expect(result.structuredContent).toMatchObject({ outputCount: 3, savedFiles: [path.join(dir, "out", "FlexFiles_compress.zip")] });
+    // The API's resultUrl is only the first output: offer the ZIP alone.
+    expect(result.structuredContent).not.toHaveProperty("resultUrl");
+    expect(result.structuredContent).not.toHaveProperty("resultFileName");
+    expect(result.structuredContent).toHaveProperty("zipUrl");
   });
 
   it("returns links only when download is false", async () => {

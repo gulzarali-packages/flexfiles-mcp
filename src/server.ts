@@ -52,6 +52,7 @@ const conversionOutputShape = {
   zipFileName: z.string().optional(),
   expiresInSeconds: z.number().int().optional(),
   savedFiles: z.array(z.string()).optional().describe("Local paths the result was saved to"),
+  alreadySaved: z.boolean().optional().describe("true when savedFiles were saved by an earlier call, so nothing new was written"),
   resultNotice: z.record(z.string(), z.unknown()).optional().describe("Present when the result is partial or the input was damaged"),
   error: z.string().optional(),
   queuePosition: z.number().int().nullable().optional(),
@@ -126,7 +127,7 @@ function describeOutcome(outcome: ConversionOutcome): string {
   }
   const lines = [`${action} finished.`];
   if (outcome.savedFiles?.length) {
-    lines.push(`Saved to: ${outcome.savedFiles.join(", ")}`);
+    lines.push(`${outcome.alreadySaved ? "Already saved earlier (no new copy)" : "Saved to"}: ${outcome.savedFiles.join(", ")}`);
     if (outcome.inputBytes && outcome.outputBytes !== undefined) lines.push(sizeChange(outcome.inputBytes, outcome.outputBytes));
   } else {
     const link = (outcome.outputCount ?? 1) > 1 ? outcome.zipUrl : outcome.resultUrl ?? outcome.zipUrl;
@@ -412,13 +413,20 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
     "list_document_requests",
     {
       title: "List document requests",
-      description: "List document requests (files asked of clients or others), most recently active first, with how many people are done.",
+      description:
+        "List the workspace's document requests (files asked of clients or others), most recently active first: each " +
+        "request's id, title, status, due date and how many people are done, plus the total. Filter by status, part of " +
+        "the title or a contact, and page through long lists. Read-only; for who still owes what on one request, call " +
+        "get_document_request with its id.",
       inputSchema: {
-        status: z.enum(REQUEST_STATUSES).optional().describe("open = sent and still collecting (default any)"),
-        query: z.string().optional().describe("Part of the request title"),
-        contact_id: z.string().optional().describe("Only requests sent to this contact (see find_contact)"),
-        limit: z.number().int().min(1).max(100).optional().describe("Default 25"),
-        page: z.number().int().min(1).optional().describe("Page of results, from 1 (default 1)"),
+        status: z
+          .enum(REQUEST_STATUSES)
+          .optional()
+          .describe("open = sent and still collecting; draft = saved, not sent yet; default any"),
+        query: z.string().optional().describe("Part of the request title, e.g. \"year-end\""),
+        contact_id: z.string().optional().describe("Only requests sent to this contact (its id from find_contact)"),
+        limit: z.number().int().min(1).max(100).optional().describe("Requests per page, 1-100 (default 25)"),
+        page: z.number().int().min(1).optional().describe("Page of results, from 1 (default 1); total says how many there are"),
       },
       outputSchema: { requests: z.array(z.record(z.string(), z.unknown())), total: z.number().int().optional() },
       annotations: { readOnlyHint: true, openWorldHint: true },
@@ -597,10 +605,13 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
     "find_contact",
     {
       title: "Find contact",
-      description: "Find saved contacts by name, email, organization, reference or tag.",
+      description:
+        "Search the workspace's saved contacts by part of a name, email, organization, client reference or tag, and " +
+        "return each match's id, name, email, organization and reference. Read-only. Use it to find who to ask before " +
+        "create_document_request (pass the id as contact_id), or to filter list_document_requests by person.",
       inputSchema: {
-        query: z.string().min(1).describe("Part of a name, email, organization, reference or tag"),
-        limit: z.number().int().min(1).max(50).optional().describe("Default 10"),
+        query: z.string().min(1).describe("Part of a name, email, organization, reference or tag, e.g. \"ruiz\" or \"acme.com\""),
+        limit: z.number().int().min(1).max(50).optional().describe("Most matches to return, 1-50 (default 10)"),
       },
       outputSchema: { contacts: z.array(z.record(z.string(), z.unknown())) },
       annotations: { readOnlyHint: true, openWorldHint: true },

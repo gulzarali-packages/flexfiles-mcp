@@ -94,7 +94,7 @@ describe("inspectInput", () => {
 
   it("refuses the wrong kind for the tool, folders, empty and missing files", async () => {
     await expect(inspectInput("photo.png", ["pdf"], dir, allowed)).rejects.toThrow(/is image, but this tool reads PDF files/);
-    await expect(inspectInput("folder", ["pdf"], dir, allowed)).rejects.toThrow(/not a file/);
+    await expect(inspectInput("folder", ["pdf"], dir, allowed)).rejects.toThrow(/is a folder, not a file/);
     await expect(inspectInput("empty.pdf", ["pdf"], dir, allowed)).rejects.toThrow(/empty/);
     await expect(inspectInput("nope.pdf", ["pdf"], dir, allowed)).rejects.toThrow(/not found/);
   });

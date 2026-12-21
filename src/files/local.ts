@@ -88,9 +88,10 @@ export async function inspectInput(
   }
   if (!resolved) throw new InputFileError(`${label} not found: ${requested}`);
   const info = await stat(resolved);
-  if (!info.isFile()) {
-    throw new InputFileError(`${label} is not a file: ${requested}. Name each file separately; folders aren't sent.`);
+  if (info.isDirectory()) {
+    throw new InputFileError(`${label} is a folder, not a file: ${requested}. Name each file separately; folders aren't sent.`);
   }
+  if (!info.isFile()) throw new InputFileError(`${label} isn't a regular file: ${requested}.`);
   if (info.size === 0) throw new InputFileError(`${label} is empty: ${requested}`);
   if (info.size > MAX_FILE_BYTES) {
     throw new InputFileError(`${label} is larger than 5 GB, the most any FlexFiles plan accepts: ${requested}`);

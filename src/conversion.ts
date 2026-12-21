@@ -41,6 +41,8 @@ export interface ConversionOutcome {
   zipFileName?: string;
   expiresInSeconds?: number;
   savedFiles?: string[];
+  /** True when savedFiles were saved by an earlier call, not this one. */
+  alreadySaved?: boolean;
   resultNotice?: Record<string, unknown>;
   error?: string;
   queuePosition?: number | null;
@@ -263,7 +265,9 @@ export class ConversionRunner {
     Object.assign(outcome, linksFrom(result));
     if (options.download) {
       try {
-        outcome.savedFiles = await this.save(outcome, result, options.saveDir, run.signal);
+        const saved = await this.save(outcome, result, options.saveDir, run.signal);
+        outcome.savedFiles = saved.files;
+        if (saved.earlier) outcome.alreadySaved = true;
         await this.addSizes(outcome);
       } catch (error) {
         if (run.signal?.aborted) throw error;
@@ -291,7 +295,12 @@ export class ConversionRunner {
     }
   }
 
-  private async save(outcome: ConversionOutcome, result: ConversionResult, saveDir: string, signal?: AbortSignal): Promise<string[]> {
+  private async save(
+    outcome: ConversionOutcome,
+    result: ConversionResult,
+    saveDir: string,
+    signal?: AbortSignal,
+  ): Promise<{ files: string[]; earlier: boolean }> {
     // The allowed folders may have changed (the app's roots) since the
     // conversion started.
     assertAllowedPath("The result folder", saveDir, await this.allowedDirs());
@@ -300,17 +309,17 @@ export class ConversionRunner {
     const already = this.savedFiles.get(cacheKey);
     if (already) {
       const stillThere = await Promise.all(already.map((file) => access(file).then(() => true, () => false)));
-      if (stillThere.every(Boolean)) return already;
+      if (stillThere.every(Boolean)) return { files: already, earlier: true };
     }
     // Several outputs come as one ZIP; a single output as the file itself.
     const useZip = (result.outputCount ?? 1) > 1 || !result.resultUrl;
     const url = useZip ? result.zipUrl : result.resultUrl;
-    if (!url) return [];
+    if (!url) return { files: [], earlier: false };
     const fallback = useZip ? `flexfiles-${conversionId}.zip` : `flexfiles-${conversionId}`;
     const name = this.resultName(safeFileName(useZip ? result.zipFileName : result.resultFileName, fallback), outcome);
     const saved = [await downloadToDirectory(url, saveDir, name, signal, this.fetchImpl)];
     this.savedFiles.set(cacheKey, saved);
-    return saved;
+    return { files: saved, earlier: false };
   }
 
   /**
@@ -339,7 +348,11 @@ function sameNameKey(name: string): string {
 
 function linksFrom(result: ConversionResult): Partial<ConversionOutcome> {
   const links: Partial<ConversionOutcome> = {};
+  // Several outputs (split, PDF to JPG) are the ZIP: the API's resultUrl is
+  // only the first of them, and offered beside the ZIP it reads as the result.
+  const several = (result.outputCount ?? 1) > 1 && Boolean(result.zipUrl);
   for (const key of ["outputCount", "resultUrl", "resultFileName", "zipUrl", "zipFileName", "expiresInSeconds", "resultNotice"] as const) {
+    if (several && (key === "resultUrl" || key === "resultFileName")) continue;
     if (result[key] !== undefined) (links as Record<string, unknown>)[key] = result[key];
   }
   return links;
