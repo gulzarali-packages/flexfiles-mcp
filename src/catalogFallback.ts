@@ -407,8 +407,7 @@ export const FALLBACK_TOOLS: ToolInfo[] = [
     "minFiles": 1,
     "settings": [
       {
-        "default": "50",
-        "help": "1-100. Higher means a smaller, more lossy file.",
+        "help": "1-100. Higher means a smaller, more lossy file. Leave it out to follow the preset (Minimal 20, Balanced 50, Maximum 80).",
         "key": "compressionLevel",
         "label": "Compression level",
         "required": false,
@@ -621,8 +620,7 @@ export const FALLBACK_TOOLS: ToolInfo[] = [
     "minFiles": 1,
     "settings": [
       {
-        "default": "50",
-        "help": "1-100. Higher means a smaller, more lossy file.",
+        "help": "1-100. Higher means a smaller, more lossy file. Leave it out to follow the preset (Minimal 20, Balanced 50, Maximum 80).",
         "key": "compressionLevel",
         "label": "Compression level",
         "required": false,
