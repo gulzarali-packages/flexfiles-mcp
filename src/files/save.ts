@@ -5,8 +5,15 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 import { withTimeout } from "../util.js";
-import { assertAllowedPath, isAllowedPath, outsideAllowedError, realPathForCreate, type AllowedDirectories } from "./access.js";
-import { InputFileError, resolveLocalPath } from "./local.js";
+import {
+  assertAllowedPath,
+  isAllowedPath,
+  outsideAllowedError,
+  realPathForCreate,
+  resolveRequestedPath,
+  type AllowedDirectories,
+} from "./access.js";
+import { InputFileError } from "./local.js";
 
 const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
 const MAX_NAME_LENGTH = 200;
@@ -36,7 +43,8 @@ function candidateName(name: string, attempt: number): string {
  * bad save_to costs no conversion.
  */
 export async function prepareDirectory(value: string, cwd: string, allowed: AllowedDirectories): Promise<string> {
-  const directory = resolveLocalPath(value, cwd);
+  // Network and device paths are refused before any lookup (see access.ts).
+  const directory = resolveRequestedPath("save_to", value, cwd, allowed);
   // What counts is where the folder really is, or would be created: through a
   // symlinked parent that may be elsewhere, and a path may reach an allowed
   // folder through a symlink (on macOS /var and /tmp lead to /private).

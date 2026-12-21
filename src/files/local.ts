@@ -4,7 +4,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { FileKind, ToolInfo } from "../api/types.js";
-import { isAllowedPath, outsideAllowedError, realPathForCreate, type AllowedDirectories } from "./access.js";
+import {
+  isAllowedPath,
+  outsideAllowedError,
+  realPathForCreate,
+  resolveRequestedPath,
+  type AllowedDirectories,
+} from "./access.js";
 import { detectFileKind, HEAD_BYTES, KIND_NOUNS } from "./kinds.js";
 
 // No FlexFiles plan accepts a bigger file, so don't start an upload the API
@@ -50,8 +56,9 @@ function acceptedNouns(accepts: FileKind[]): string {
 
 /**
  * Checks one file argument: an https link is passed to FlexFiles as is; a
- * local path must be inside an allowed folder (before and after symlinks are
- * resolved), a regular file, at most 5 GB, and of a kind the tool reads.
+ * local path must not be a network or device path, and must be inside an
+ * allowed folder (before and after symlinks are resolved), a regular file, at
+ * most 5 GB, and of a kind the tool reads.
  */
 export async function inspectInput(
   value: string,
@@ -75,7 +82,9 @@ export async function inspectInput(
     throw new InputFileError(`${label} must be a local path or an https:// link (got ${input.split("://")[0]}://).`);
   }
 
-  const requested = resolveLocalPath(input, cwd);
+  // Network and device paths are refused before any lookup: on Windows even a
+  // realpath of \\server\share makes the computer connect there.
+  const requested = resolveRequestedPath(label, input, cwd, allowed);
   const resolved = await realpath(requested).catch(() => undefined);
   // What counts is where the path really leads (for a missing file, where its
   // folder does): a symlink inside an allowed folder may point anywhere, and a

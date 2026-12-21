@@ -122,6 +122,11 @@ Example requests:
   A path elsewhere, or a symlink leading elsewhere, is refused before anything is read or
   uploaded, so a document asking the assistant to upload `~/Private/tax-return.pdf` or save into
   another folder gets nowhere. To use other folders, list them in `FLEXFILES_ALLOWED_DIRS`.
+- **Network and device paths are refused before they're looked up.** On Windows, merely checking
+  a path like `\\server\share\x.pdf` or `file://server/share/x.pdf` connects to that server and can
+  send your Windows sign-in to it. Device paths (`\\?\…`, `\\.\…`) and `file://` links naming another
+  computer are always refused; other network paths only work inside a share you allowed (e.g. in
+  `FLEXFILES_ALLOWED_DIRS`).
 - **Results are saved next to the first input file**, or in the folder you name. Nothing is
   overwritten: when FlexFiles names the result like the original, it's saved as
   `report - Compress PDF.pdf`, and clashes get ` (1)`, ` (2)`. Your originals are never changed.
@@ -161,6 +166,9 @@ to count usage per integration.
 - **"… is outside the folders FlexFiles may use"**: the file or `save_to` isn't in an allowed folder
   (see Files and safety). Move the file, or add its folder to `FLEXFILES_ALLOWED_DIRS` in the
   server's `env` and restart the app.
+- **"… is a network path"** or **"… is a Windows device path"**: name the file by a local path
+  (`C:\Users\…`, or a mapped drive letter) instead, or add the network share's folder to
+  `FLEXFILES_ALLOWED_DIRS`.
 - **Results land in an odd folder**: some desktop apps start servers in `/`; pass `save_to`, or
   use absolute paths. Results of links go to the server's working folder, or to `~/Downloads` when
   that's `/` (or to the first allowed folder when neither is allowed).

@@ -120,6 +120,85 @@ export function assertAllowedPath(label: string, target: string, allowed: Allowe
   if (!isAllowedPath(target, allowed)) throw outsideAllowedError(label, target, allowed);
 }
 
+// Network and device paths. On Windows a path starting with two slashes
+// (\\server\share, //server/share, \\?\UNC\server\share, any mix of / and \)
+// is on another computer: merely looking it up (realpath, stat) makes Windows
+// connect to that server and offer the user's login (an NTLM hash). \\?\ and
+// \\.\ name raw devices and skip Windows' path checks. A document can lead the
+// assistant to name such a path, so these are refused before anything touches
+// the file system, on every platform alike.
+const NETWORK_PATH = /^[\\/]{2}/;
+const DEVICE_PATH = /^[\\/]{2,}[?.](?:[\\/]|$)/;
+
+/** The path a file:// link names as written (before any lookup), and its host. */
+function fileUrlParts(value: string): { host: string; pathname: string } | undefined {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return undefined;
+  }
+  let pathname = url.pathname;
+  try {
+    pathname = decodeURIComponent(pathname);
+  } catch {
+    // Judged as written.
+  }
+  // URLs make "localhost" an empty host.
+  return { host: url.hostname, pathname };
+}
+
+/**
+ * True when `target`, read as a Windows path without any lookup, is inside an
+ * allowed folder that is itself a network share (one the user configured).
+ * Comparison ignores case, as Windows does.
+ */
+function insideAllowedShare(target: string, allowed: AllowedDirectories): boolean {
+  const resolved = path.win32.resolve(target).toLowerCase();
+  return allowed.match.some((dir) => {
+    if (!NETWORK_PATH.test(dir) || DEVICE_PATH.test(dir)) return false;
+    const relative = path.win32.relative(path.win32.resolve(dir).toLowerCase(), resolved);
+    return relative === "" || (relative !== ".." && !relative.startsWith("..\\") && !path.win32.isAbsolute(relative));
+  });
+}
+
+/**
+ * Resolves a file argument or save_to folder to an absolute path without
+ * touching the file system, refusing network and device paths first: Windows
+ * device paths (\\?\, \\.\) always; file:// links naming another computer
+ * always; other network paths (\\server\share, //server/share) unless they are
+ * inside an allowed folder on that same share. Where local paths really lead
+ * (symlinks) is still checked afterwards, by the caller.
+ */
+export function resolveRequestedPath(label: string, value: string, cwd: string, allowed: AllowedDirectories): string {
+  let written = value;
+  if (/^file:\/\//i.test(value)) {
+    const parts = fileUrlParts(value);
+    if (parts?.host) {
+      throw new InputFileError(
+        `${label} is a file:// link to another computer (${parts.host}): ${value}. FlexFiles only opens files on this computer.`,
+      );
+    }
+    written = parts?.pathname ?? value;
+  }
+  const refuse = (candidate: string): void => {
+    if (DEVICE_PATH.test(candidate)) {
+      throw new InputFileError(`${label} is a Windows device path (\\\\?\\ or \\\\.\\), which FlexFiles never opens: ${value}.`);
+    }
+    if (NETWORK_PATH.test(candidate) && !insideAllowedShare(candidate, allowed)) {
+      throw new InputFileError(
+        `${label} is a network path, on another computer: ${value}. FlexFiles only opens network paths inside ${describeAllowed(allowed)}.`,
+      );
+    }
+  };
+  refuse(written);
+  const requested = resolveLocalPath(value, cwd);
+  // On Windows a relative path resolves onto a network share when the working
+  // folder is one, and that resolved form is what gets looked up.
+  if (process.platform === "win32") refuse(requested);
+  return requested;
+}
+
 /**
  * The symlink-free form of a path that may not exist yet: its nearest
  * existing ancestor resolved, plus the rest. A folder about to be created
