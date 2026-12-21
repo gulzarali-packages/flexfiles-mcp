@@ -1,6 +1,6 @@
 {
   "name": "@flexfiles-hq/mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "MCP server for FlexFiles: convert, compress, merge, split, OCR and edit PDFs and images from Claude, Cursor, VS Code and other AI apps.",
   "mcpName": "io.github.gulzarali-packages/flexfiles-mcp",
   "license": "MIT",

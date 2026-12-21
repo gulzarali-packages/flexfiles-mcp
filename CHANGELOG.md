@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2 (unreleased)
+## 0.3.2 (2026-12-21)
 
 - Results with several files (split, PDF to JPG) offer only the ZIP. The answer used to carry a
   single `resultUrl` beside it, which was only the first file.
@@ -8,6 +8,8 @@
   earlier (no new copy)") instead of reporting the same files as newly saved.
 - A folder passed as a file is refused as "a folder, not a file" (it said "File is not a file").
 - `list_document_requests` and `find_contact` describe what they return and when to use them.
+- The bundled tool list (used when the API can't be reached) says a compression level left out
+  follows the preset (Minimal 20, Balanced 50, Maximum 80), as the API now does.
 - Each GitHub release carries the `.mcpb` bundle for one-click install in Claude Desktop.
 - The lockfile takes the fixed `cross-spawn` (a dependency of the MCP SDK's client, which the server
   doesn't run).
