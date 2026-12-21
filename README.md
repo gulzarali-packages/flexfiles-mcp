@@ -13,7 +13,8 @@ and background removal.
 
 - A FlexFiles **Pro or Business** plan and an API key from
   [Account → API Keys](https://flexfiles.io/en/account#api-keys).
-- Node.js 20 or newer.
+- Node.js 20 or newer, except for the Claude Desktop one-click install on macOS and Windows, which
+  uses the Node.js that comes with Claude Desktop.
 
 ## Set it up
 
@@ -25,7 +26,12 @@ Replace `ff_your_key` with your key in the snippets below.
 claude mcp add flexfiles --env FLEXFILES_API_KEY=ff_your_key -- npx -y @flexfiles-hq/mcp
 ```
 
-**Claude Desktop**: Settings → Developer → Edit Config, then add to `claude_desktop_config.json`:
+**Claude Desktop, one-click install** (macOS and Windows): download `flexfiles-mcp-<version>.mcpb`
+from the [latest release](https://github.com/gulzarali-packages/flexfiles-mcp/releases/latest) and
+open it, or drag it onto Settings → Extensions. Click **Install** and paste your API key when asked;
+Claude Desktop keeps it in its secure storage. To update, install the newer file the same way.
+
+**Claude Desktop, by hand**: Settings → Developer → Edit Config, then add to `claude_desktop_config.json`:
 
 ```json
 {
