@@ -87,5 +87,5 @@ await rm(path.join(stage, "package-lock.json"));
 await rm(path.join(stage, ".npmrc"));
 
 await rm(output, { force: true });
-run(npx, ["-y", "@anthropic-ai/mcpb@latest", "pack", stage, output], root);
+run(npx, ["-y", "@anthropic-ai/mcpb@2.1.2", "pack", stage, output], root);
 console.log(`Built ${path.relative(root, output)} (${manifest.tools.length} tools).`);
