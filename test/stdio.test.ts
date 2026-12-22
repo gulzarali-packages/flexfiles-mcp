@@ -42,7 +42,7 @@ describe.skipIf(!existsSync(BIN))("flexfiles-mcp over stdio", () => {
     await client.connect(transport);
     try {
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(11);
+      expect(tools).toHaveLength(12);
       const result = (await client.callTool({
         name: "convert_file",
         arguments: { action: "compress-pdf", files: [path.join(dir, "report.pdf")] },

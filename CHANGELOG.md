@@ -14,6 +14,25 @@ Security fix (FlexFiles security audit, 2026-12-21, M-20):
   - other network paths unless they are inside an allowed folder on that same share (for example a
     share you listed in `FLEXFILES_ALLOWED_DIRS`).
 
+Security fix (FlexFiles security audit, 2026-12-21, L-24). Changes behaviour:
+
+- **Sending a document request is its own tool, `send_document_request`, marked destructive.**
+  `create_document_request` both saved drafts and, with `send: true`, emailed up to 50 people, while
+  marked non-destructive, so apps that ask before destructive tools let it run unasked. Now
+  `create_document_request` only saves a draft, and `send_document_request` (same arguments, minus
+  `send`) creates the request and emails it; apps that confirm destructive tools ask first.
+- **`create_document_request` with `send: true` is refused** with a message pointing to
+  `send_document_request`, and nothing is created. It isn't quietly turned into a send, which would
+  skip that confirmation, nor into a draft, which would leave a second request once the assistant
+  sent it properly. `send: false` or leaving it out works as before.
+- When FlexFiles can't send a request (plan limits, a past due date) it keeps it as a draft; the
+  error now names that draft, so the assistant doesn't make another one by trying again.
+- **A result saved locally comes back as its path only.** The answer (`structuredContent`) still
+  carried the signed `resultUrl`/`zipUrl` (and their names and expiry) after the file was saved, so
+  the assistant, and anything steering it, held a working download link to your document. They are
+  now left out once the result is saved; they are still returned with `download: false`, or when
+  saving failed.
+
 ## 0.3.2 (2026-12-21)
 
 - Results with several files (split, PDF to JPG) offer only the ZIP. The answer used to carry a

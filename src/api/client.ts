@@ -258,11 +258,11 @@ export class FlexFilesClient {
     if (status === 403 && /plan|api access/i.test(apiMessage)) {
       // Say which plan has it, not just "upgrade".
       const which = /document request/i.test(apiMessage) ? " Document requests come with the Business plan." : "";
-      return new FlexFilesApiError(`${apiMessage}${which} Compare plans: ${PRICING_URL}`, status);
+      return new FlexFilesApiError(`${apiMessage}${which} Compare plans: ${PRICING_URL}`, status, undefined, envelope?.data);
     }
     if (status === 429) {
       const wait = retryAfter !== undefined ? ` Try again in ${retryAfter} seconds.` : "";
-      return new FlexFilesApiError(`${sentence(apiMessage || "FlexFiles rate limit reached.")}${wait}`, status, retryAfter);
+      return new FlexFilesApiError(`${sentence(apiMessage || "FlexFiles rate limit reached.")}${wait}`, status, retryAfter, envelope?.data);
     }
     if (status >= 500) {
       const base = apiMessage || "FlexFiles had a server error.";

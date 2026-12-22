@@ -94,6 +94,7 @@ describe("FlexFiles MCP server", () => {
         "list_document_requests",
         "get_document_request",
         "create_document_request",
+        "send_document_request",
         "send_document_request_reminder",
         "list_request_templates",
         "find_contact",
@@ -119,6 +120,11 @@ describe("FlexFiles MCP server", () => {
     expect(result.structuredContent).toMatchObject({ status: "completed", done: true, savedFiles: [saved] });
     expect(await readFile(saved)).toEqual(api.resultBytes);
     expect(result.content).toContainEqual(expect.objectContaining({ type: "resource_link", name: "report_compressed.pdf" }));
+    // Saved: the answer names the local file, never the signed download links.
+    for (const key of ["resultUrl", "resultFileName", "zipUrl", "zipFileName", "expiresInSeconds"]) {
+      expect(result.structuredContent).not.toHaveProperty(key);
+    }
+    expect(JSON.stringify(result)).not.toContain("/download/");
 
     const create = api.requests.find((request) => request.method === "POST")!;
     expect(create.headers["x-api-key"]).toBe(api.apiKey);
@@ -172,6 +178,7 @@ describe("FlexFiles MCP server", () => {
     expect(first.structuredContent).not.toHaveProperty("alreadySaved");
     expect(again.structuredContent).toMatchObject({ alreadySaved: true });
     expect(text(again)).toContain("Already saved earlier (no new copy):");
+    expect(JSON.stringify(again)).not.toContain("/download/");
     expect((await readdir(dir)).filter((name) => name.startsWith("report_compressed"))).toHaveLength(1);
   });
 
@@ -200,16 +207,19 @@ describe("FlexFiles MCP server", () => {
     api.nextOutputCount = 3;
     const result = await call("convert_file", { action: "pdf-to-jpg", files: ["report.pdf"], save_to: "out" });
     expect(result.structuredContent).toMatchObject({ outputCount: 3, savedFiles: [path.join(dir, "out", "FlexFiles_compress.zip")] });
-    // The API's resultUrl is only the first output: offer the ZIP alone.
-    expect(result.structuredContent).not.toHaveProperty("resultUrl");
-    expect(result.structuredContent).not.toHaveProperty("resultFileName");
-    expect(result.structuredContent).toHaveProperty("zipUrl");
+    expect(JSON.stringify(result)).not.toContain("/download/");
+    // Not saved: the API's resultUrl is only the first output, so the ZIP alone is offered.
+    const links = await call("convert_file", { action: "pdf-to-jpg", files: ["report.pdf"], download: false });
+    expect(links.structuredContent).not.toHaveProperty("resultUrl");
+    expect(links.structuredContent).not.toHaveProperty("resultFileName");
+    expect(links.structuredContent).toMatchObject({ zipUrl: expect.stringContaining("/download/"), zipFileName: "FlexFiles_compress.zip" });
   });
 
   it("returns links only when download is false", async () => {
     const result = await call("convert_file", { action: "compress-pdf", files: ["report.pdf"], download: false, save_to: "unused" });
     expect((result.structuredContent as { savedFiles?: string[] }).savedFiles).toBeUndefined();
     expect(text(result)).toContain(`${api.url}/download/`);
+    expect(result.structuredContent).toMatchObject({ resultUrl: expect.stringContaining("/download/"), expiresInSeconds: 3600 });
     expect(await readdir(dir)).not.toContain("report_compressed.pdf");
     // save_to isn't created when nothing is saved there.
     expect(await readdir(dir)).not.toContain("unused");

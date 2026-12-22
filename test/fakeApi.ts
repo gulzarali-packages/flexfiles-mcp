@@ -67,6 +67,9 @@ export class FakeApi {
   inputName = "report.pdf";
   // Document requests: a 403 "does not have the '<scope>' scope" when set.
   missingScope?: string;
+  // When set, a request created with send: true fails like the API's send
+  // checks (plan limits), which keep the request as a draft and name it.
+  sendRefusal?: { status: number; message: string };
   folders = [
     { id: "64b000000000000000000001", name: "Clients", path: "Clients" },
     { id: "64b000000000000000000002", name: "Acme", path: "Clients / Acme" },
@@ -115,8 +118,8 @@ export class FakeApi {
     this.send(res, status, { status: true, statusCode: status, message: null, data, errors: null });
   }
 
-  private fail(res: ServerResponse, status: number, message: string, headers: Record<string, string> = {}): void {
-    this.send(res, status, { status: false, statusCode: status, message, data: null, errors: null }, headers);
+  private fail(res: ServerResponse, status: number, message: string, headers: Record<string, string> = {}, data: unknown = null): void {
+    this.send(res, status, { status: false, statusCode: status, message, data, errors: null }, headers);
   }
 
   private async handleRequests(req: IncomingMessage, res: ServerResponse, url: URL, record: RecordedRequest): Promise<void> {
@@ -139,6 +142,7 @@ export class FakeApi {
     }
     if (url.pathname === "/api/v1/document-requests" && req.method === "POST") {
       const body = record.json as { title?: string; send?: boolean; recipients?: { name?: string; email?: string }[] };
+      if (body.send && this.sendRefusal) return this.fail(res, this.sendRefusal.status, this.sendRefusal.message, {}, { draftId: "r8" });
       const recipients = body.send ? (body.recipients ?? []).map((r, i) => ({ id: `n${i}`, name: r.name ?? r.email, email: r.email, status: "pending", progress: { required: 1, satisfied: 0 } })) : [];
       const request = { ...SAMPLE_DETAIL.request, id: "r9", title: body.title ?? "Year-end accounts", status: body.send ? "sent" : "draft" };
       // addedLater: the real API may grow fields the server doesn't declare.

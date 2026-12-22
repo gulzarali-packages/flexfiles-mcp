@@ -87,18 +87,20 @@ environment variable.
 | `get_account` | Shows which FlexFiles account and plan the key uses. |
 | `list_document_requests` | Lists document requests (files asked of clients and others) and how many people are done. |
 | `get_document_request` | Shows who has sent what on one request: missing, waiting for review or overdue items. |
-| `create_document_request` | Asks people for documents through a private upload link, from a template or a list. Saves a draft unless `send` is true, which emails them. |
+| `create_document_request` | Saves a request for documents (through a private upload link, from a template or a list) as a draft. Emails no one. |
+| `send_document_request` | Creates a request the same way and emails it to each person now. Marked destructive, so apps that confirm such tools ask you first. |
 | `send_document_request_reminder` | Reminds one person, or everyone who still owes something (once a day per person). |
 | `list_request_templates` | Lists saved request templates and what each asks for. |
 | `find_contact` | Finds saved contacts by name, email, organization or reference. |
 
 The document request tools need a key with document request access (Account > API Keys > Edit
-access) on a plan with document requests. The two that can email people are marked as reaching
-outside the app, but not every app asks before running such tools (Claude Desktop doesn't), so the
-server doesn't rely on it: `create_document_request` saves a draft unless the assistant passes
-`send: true`, which it is told to do only after you confirm the recipients and wording. Review and
-send drafts in FlexFiles under Workspace > Requests. `send_document_request_reminder` emails at once,
-at most once a day per person.
+access) on a plan with document requests. `create_document_request` only ever saves a draft; review
+and send drafts in FlexFiles under Workspace > Requests. Emailing a new request takes the separate
+`send_document_request`, which is marked destructive so apps that confirm such tools ask you before
+it runs; the assistant is told to use it only after you confirm the recipients and wording. Not
+every app asks on its own, so if yours lets you choose, keep `send_document_request` on "ask".
+It makes a new request: a draft saved earlier is sent from FlexFiles. `send_document_request_reminder`
+emails at once, at most once a day per person.
 
 Example requests:
 
@@ -130,6 +132,8 @@ Example requests:
 - **Results are saved next to the first input file**, or in the folder you name. Nothing is
   overwritten: when FlexFiles names the result like the original, it's saved as
   `report - Compress PDF.pdf`, and clashes get ` (1)`, ` (2)`. Your originals are never changed.
+- **Saved results come back as local paths, not links.** The assistant gets a result's signed
+  download link only when it isn't saved: with `download: false`, or when saving it failed.
 - **Only documents are sent.** A local file is uploaded only when its content is a PDF, image, Word
   or HTML file of the kind the tool reads. Anything else (keys, `.env` files, archives, folders) is
   refused before upload, so a document asking the assistant to "compress ~/.ssh/id_rsa" gets

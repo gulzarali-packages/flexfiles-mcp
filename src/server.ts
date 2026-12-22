@@ -36,7 +36,7 @@ Use convert_file with the files' local paths (or https links). Results are saved
 Local files and save_to must be inside the folders the app shares with this server (its roots), else the folders in ${ALLOWED_DIRS_ENV}, else Documents, Downloads, Desktop and the working folder (unless that's the home folder); paths elsewhere are refused, so prefer absolute paths such as ~/Documents/report.pdf.
 Each tool's settings (passwords, page ranges, formats) go in options; call list_tools with an action to see them.
 Long jobs return a conversion_id: call get_conversion later to collect the result.
-Document requests ask people (clients, candidates) for files through a private upload link: list_document_requests and get_document_request show who has sent what; create_document_request saves a draft unless send is true, and send_document_request_reminder emails people, so confirm the recipients and wording with the user first. They need a key with document request access.
+Document requests ask people (clients, candidates) for files through a private upload link: list_document_requests and get_document_request show who has sent what; create_document_request only saves a draft and emails no one. send_document_request and send_document_request_reminder email people, so confirm the recipients and wording with the user before calling them. They need a key with document request access.
 Needs a FlexFiles API key (Pro or Business plan) in FLEXFILES_API_KEY.`;
 
 const conversionOutputShape = {
@@ -46,9 +46,9 @@ const conversionOutputShape = {
   done: z.boolean().describe("true once completed or failed"),
   inputFiles: z.array(z.string()),
   outputCount: z.number().int().nullable().optional(),
-  resultUrl: z.string().optional().describe("Signed download link for the (first) output"),
+  resultUrl: z.string().optional().describe("Signed download link for the output; only when the result wasn't saved locally"),
   resultFileName: z.string().optional(),
-  zipUrl: z.string().optional().describe("Signed download link for all outputs as one ZIP"),
+  zipUrl: z.string().optional().describe("Signed download link for all outputs as one ZIP; only when the result wasn't saved locally"),
   zipFileName: z.string().optional(),
   expiresInSeconds: z.number().int().optional(),
   savedFiles: z.array(z.string()).optional().describe("Local paths the result was saved to"),
@@ -316,7 +316,8 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming, env 
     {
       title: "Get conversion",
       description:
-        "Check a conversion started earlier; once it's completed, save the result locally (once) and return the paths and download links.",
+        "Check a conversion started earlier; once it's completed, save the result locally (once) and return the saved paths " +
+        "(download links only when download is false or the result couldn't be saved).",
       inputSchema: {
         conversion_id: z.string().min(1).describe("The conversion_id that convert_file or list_conversions returned"),
         wait_seconds: z.number().int().min(0).max(MAX_WAIT_SECONDS).optional().describe("Wait up to this long for it to finish (default 0)"),
@@ -408,6 +409,95 @@ export function createServer({ client, catalog, cwd, fetchImpl, pollTiming, env 
 
 const REQUEST_STATUSES = ["any", "open", "draft", "completed", "cancelled", "expired"] as const;
 
+// What a new document request is made of. create_document_request saves it as
+// a draft; send_document_request emails it, and is marked destructive so apps
+// that ask before such tools ask the user first.
+const newRequestInputShape = {
+  folder: z.string().min(1).describe('Where their files are saved: a folder id, path ("Clients / Acme") or name'),
+  template: z.string().optional().describe("A template id or name (see list_request_templates)"),
+  items: z.array(z.string().min(1)).max(50).optional().describe('Documents to ask for when there is no template, e.g. ["Bank statements", "ID"]'),
+  recipients: z
+    .array(
+      z.object({
+        name: z.string().optional().describe("Their name, used in the email greeting"),
+        email: z.string().optional().describe("Where the upload link is emailed"),
+        contact_id: z.string().optional().describe("A contact from find_contact, instead of name and email"),
+      }),
+    )
+    .min(1)
+    .max(50)
+    .describe("Who to ask: each gets their own private upload link"),
+  title: z.string().optional().describe("Shown to recipients; required without a template, else defaults to the template's"),
+  message: z.string().optional().describe("A note shown in the email and on the upload page; {firstName} is replaced with each person's first name"),
+  due_at: z.string().optional().describe("ISO date (the end of that day in the user's time zone) or date-time"),
+  save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
+};
+
+type NewRequestArgs = z.infer<z.ZodObject<typeof newRequestInputShape>>;
+
+const DRAFTS_PLACE = "FlexFiles (Workspace > Requests)";
+
+/** Creates a document request: a draft that emails no one, or sent to every recipient when send is true. */
+async function createDocumentRequest(
+  client: FlexFilesClient,
+  args: NewRequestArgs,
+  send: boolean,
+  signal?: AbortSignal,
+): Promise<CallToolResult> {
+  const items = (args.items ?? []).map((label) => label.trim()).filter(Boolean);
+  if (!args.template && !items.length) {
+    throw new RequestInputError("Give a template, or the items (documents) to ask for.");
+  }
+  const recipients = args.recipients.map((r, index) => {
+    if (r.contact_id) return { contactId: r.contact_id };
+    if (!r.email?.trim()) throw new RequestInputError(`Recipient ${index + 1} needs an email or a contact_id.`);
+    return { name: r.name?.trim() || undefined, email: r.email.trim(), saveAsContact: Boolean(args.save_as_contacts) };
+  });
+  const folder = await resolveFolder(client, args.folder, signal);
+  const template = args.template ? await resolveTemplate(client, args.template, signal) : undefined;
+  const detail = await client.createDocumentRequest(
+    {
+      folderId: folder.id,
+      templateId: template?.id,
+      title: args.title?.trim() || undefined,
+      message: args.message?.trim() || undefined,
+      items: items.length ? items.map((label) => ({ type: "file" as const, label, required: true })) : undefined,
+      recipients,
+      dueAt: args.due_at?.trim() || undefined,
+      // A bare due date ends at midnight where the user is, and the
+      // emails and upload page show the same day.
+      timezone: localTimeZone(),
+      send,
+      source: "mcp",
+    },
+    signal,
+  );
+  const sent = detail.request.status === "sent";
+  const head = sent
+    ? `Sent "${detail.request.title}" to ${detail.recipients.length} ${detail.recipients.length === 1 ? "person" : "people"}; files go to ${folder.path}.`
+    : `Saved "${detail.request.title}" as a draft (not sent); files will go to ${folder.path}. The user can review and send it in ${DRAFTS_PLACE}.`;
+  return {
+    content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
+    structuredContent: { ...fitToShape(requestDetailShape, detail), folderPath: folder.path, summary: head },
+  };
+}
+
+/**
+ * FlexFiles keeps a request it couldn't send (plan limits, a past due date)
+ * as a draft and says which; passing that on stops a retry making a second one.
+ */
+function withKeptDraft(error: unknown): unknown {
+  if (!(error instanceof FlexFilesApiError)) return error;
+  const draftId = (error.data as { draftId?: unknown } | null | undefined)?.draftId;
+  if (typeof draftId !== "string" || !draftId) return error;
+  return new FlexFilesApiError(
+    `${error.message}\nIt wasn't sent: FlexFiles kept it as a draft (${draftId}) that the user can fix and send in ${DRAFTS_PLACE}.`,
+    error.status,
+    error.retryAfterSeconds,
+    error.data,
+  );
+}
+
 function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient): void {
   server.registerTool(
     "list_document_requests",
@@ -456,7 +546,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
     {
       title: "Get document request",
       description: "Show one document request: each person, their status, and which items are still missing, waiting for review or overdue.",
-      inputSchema: { request_id: z.string().min(1).describe("The request's id, from list_document_requests or create_document_request") },
+      inputSchema: { request_id: z.string().min(1).describe("The request's id, from list_document_requests, create_document_request or send_document_request") },
       outputSchema: requestDetailShape,
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -472,76 +562,56 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
     {
       title: "Create document request",
       description:
-        "Ask people for documents through a private upload link. By default this saves a draft that emails no one; " +
-        "set send to true to email each recipient now, only after the user has confirmed the recipients and wording. " +
+        "Save a document request as a draft: it asks people for documents through a private upload link, but emails no one. " +
+        `The user reviews and sends drafts in ${DRAFTS_PLACE}. To email the recipients now, use send_document_request instead. ` +
         "Use a template, or list the documents to ask for.",
       inputSchema: {
-        folder: z.string().min(1).describe('Where their files are saved: a folder id, path ("Clients / Acme") or name'),
-        template: z.string().optional().describe("A template id or name (see list_request_templates)"),
-        items: z.array(z.string().min(1)).max(50).optional().describe('Documents to ask for when there is no template, e.g. ["Bank statements", "ID"]'),
-        recipients: z
-          .array(
-            z.object({
-              name: z.string().optional().describe("Their name, used in the email greeting"),
-              email: z.string().optional().describe("Where the upload link is emailed"),
-              contact_id: z.string().optional().describe("A contact from find_contact, instead of name and email"),
-            }),
-          )
-          .min(1)
-          .max(50)
-          .describe("Who to ask: each gets their own private upload link"),
-        title: z.string().optional().describe("Shown to recipients; required without a template, else defaults to the template's"),
-        message: z.string().optional().describe("A note shown in the email and on the upload page; {firstName} is replaced with each person's first name"),
-        due_at: z.string().optional().describe("ISO date (the end of that day in the user's time zone) or date-time"),
+        ...newRequestInputShape,
+        // Up to 0.3.2, send: true emailed everyone from this tool. It's still
+        // accepted so that call gets a clear answer rather than a quiet draft.
         send: z
           .boolean()
           .optional()
-          .describe("true emails the recipients now (only once the user has confirmed); default false saves a draft"),
-        save_as_contacts: z.boolean().optional().describe("Also save new recipients as contacts (default false)"),
+          .describe("Not used: this tool only saves drafts. To email the recipients, call send_document_request instead"),
       },
       outputSchema: createRequestOutputShape,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
+    async ({ send, ...args }, extra) =>
+      guarded(async () => {
+        // Sending from here would skip the confirmation apps give the
+        // destructive send_document_request, so nothing is created.
+        if (send) {
+          throw new RequestInputError(
+            "create_document_request only saves drafts, so nothing was created or sent. To email the recipients, call " +
+              "send_document_request with the same details once the user has confirmed the recipients and wording; " +
+              "to save a draft, leave send out.",
+          );
+        }
+        return createDocumentRequest(client, args, false, extra.signal);
+      }),
+  );
+
+  server.registerTool(
+    "send_document_request",
+    {
+      title: "Send document request",
+      description:
+        "Email a new document request now: each recipient gets their own private upload link, in the user's name. " +
+        "Call it only after the user has confirmed the recipients, the documents asked for and the wording; it can't be unsent. " +
+        `A draft saved earlier with create_document_request is sent by the user in ${DRAFTS_PLACE}: calling this for it ` +
+        "would make a second request. Use a template, or list the documents to ask for.",
+      inputSchema: newRequestInputShape,
+      outputSchema: createRequestOutputShape,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    },
     async (args, extra) =>
       guarded(async () => {
-        const items = (args.items ?? []).map((label) => label.trim()).filter(Boolean);
-        if (!args.template && !items.length) {
-          throw new RequestInputError("Give a template, or the items (documents) to ask for.");
+        try {
+          return await createDocumentRequest(client, args, true, extra.signal);
+        } catch (error) {
+          throw withKeptDraft(error);
         }
-        const recipients = args.recipients.map((r, index) => {
-          if (r.contact_id) return { contactId: r.contact_id };
-          if (!r.email?.trim()) throw new RequestInputError(`Recipient ${index + 1} needs an email or a contact_id.`);
-          return { name: r.name?.trim() || undefined, email: r.email.trim(), saveAsContact: Boolean(args.save_as_contacts) };
-        });
-        const folder = await resolveFolder(client, args.folder, extra.signal);
-        const template = args.template ? await resolveTemplate(client, args.template, extra.signal) : undefined;
-        const detail = await client.createDocumentRequest(
-          {
-            folderId: folder.id,
-            templateId: template?.id,
-            title: args.title?.trim() || undefined,
-            message: args.message?.trim() || undefined,
-            items: items.length ? items.map((label) => ({ type: "file" as const, label, required: true })) : undefined,
-            recipients,
-            dueAt: args.due_at?.trim() || undefined,
-            // A bare due date ends at midnight where the user is, and the
-            // emails and upload page show the same day.
-            timezone: localTimeZone(),
-            // A draft unless sending was asked for: a prompt can't email
-            // 50 people in the user's name by leaving send out.
-            send: args.send ?? false,
-            source: "mcp",
-          },
-          extra.signal,
-        );
-        const sent = detail.request.status === "sent";
-        const head = sent
-          ? `Sent "${detail.request.title}" to ${detail.recipients.length} ${detail.recipients.length === 1 ? "person" : "people"}; files go to ${folder.path}.`
-          : `Saved "${detail.request.title}" as a draft (not sent); files will go to ${folder.path}. The user can review and send it in FlexFiles (Workspace > Requests).`;
-        return {
-          content: [{ type: "text", text: `${head}\n${describeRequestDetail(detail)}` }],
-          structuredContent: { ...fitToShape(requestDetailShape, detail), folderPath: folder.path, summary: head },
-        };
       }),
   );
 
@@ -608,7 +678,7 @@ function registerDocumentRequestTools(server: McpServer, client: FlexFilesClient
       description:
         "Search the workspace's saved contacts by part of a name, email, organization, client reference or tag, and " +
         "return each match's id, name, email, organization and reference. Read-only. Use it to find who to ask before " +
-        "create_document_request (pass the id as contact_id), or to filter list_document_requests by person.",
+        "create_document_request or send_document_request (pass the id as contact_id), or to filter list_document_requests by person.",
       inputSchema: {
         query: z.string().min(1).describe("Part of a name, email, organization, reference or tag, e.g. \"ruiz\" or \"acme.com\""),
         limit: z.number().int().min(1).max(50).optional().describe("Most matches to return, 1-50 (default 10)"),

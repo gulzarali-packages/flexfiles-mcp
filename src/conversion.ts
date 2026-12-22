@@ -267,6 +267,7 @@ export class ConversionRunner {
       try {
         const saved = await this.save(outcome, result, options.saveDir, run.signal);
         outcome.savedFiles = saved.files;
+        if (saved.files.length) dropLinks(outcome);
         if (saved.earlier) outcome.alreadySaved = true;
         await this.addSizes(outcome);
       } catch (error) {
@@ -344,6 +345,17 @@ function sameNameKey(name: string): string {
   const lower = name.toLowerCase();
   const extension = path.extname(lower);
   return lower.slice(0, lower.length - extension.length) + (SAME_EXTENSION[extension] ?? extension);
+}
+
+const LINK_FIELDS = ["resultUrl", "resultFileName", "zipUrl", "zipFileName", "expiresInSeconds"] as const;
+
+/**
+ * Once the result is saved locally the answer names the saved files only:
+ * the signed links would hand the model, and anything steering it, a working
+ * download link to the user's document.
+ */
+function dropLinks(outcome: ConversionOutcome): void {
+  for (const key of LINK_FIELDS) delete outcome[key];
 }
 
 function linksFrom(result: ConversionResult): Partial<ConversionOutcome> {
